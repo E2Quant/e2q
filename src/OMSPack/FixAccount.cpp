@@ -63,6 +63,7 @@
 #include "Toolkit/GlobalConfig.hpp"
 #include "Toolkit/Norm.hpp"
 #include "Toolkit/Util.hpp"
+#include "Toolkit/UtilTime.hpp"
 #include "Toolkit/eLog.hpp"
 #include "assembler/BaseType.hpp"
 #include "libs/kafka/protocol/proto.hpp"
@@ -459,6 +460,7 @@ void FixAccount::History()
             std::size_t bytes_read = 0;
             std::array<SeqType, trading_protocols> _call_data{0};
             MarketTickMessage mtm;
+
             while (true) {
                 bytes_read = fread(buffer, 1, sizeof(buffer), file_bin);
 
@@ -466,7 +468,7 @@ void FixAccount::History()
                     break;
                 }
 
-                mtm.mtm(buffer + 1, 33);
+                mtm.mtm(buffer + 1);
 
                 _call_data[Trading::t_time] = mtm.unix_time;
                 _call_data[Trading::t_frame] = mtm.frame;
@@ -607,7 +609,7 @@ void FixAccount::onMessage(const FIX44::MarketDataSnapshotFullRefresh& message,
     FIX::Symbol symbol;
     FIX::MDReqID mid;
     FIX::PriceDelta adjpx;
-
+    UtilTime ut;
     std::array<SeqType, trading_protocols> data;
     FIX44::MarketDataSnapshotFullRefresh::NoMDEntries md;
     if (!message.hasGroup(md)) {
@@ -654,16 +656,20 @@ void FixAccount::onMessage(const FIX44::MarketDataSnapshotFullRefresh& message,
                 FixPtr->_fix_symbols[cfiCode].dia == DoIAction::LIST) {
                 // 涨跌板
                 FixPtr->_fix_symbols[cfiCode].dia = DoIAction::THROWOUT;
-
-                elog::info("ticket THROWOUT cfi:", cfiCode);
+#ifdef DEBUG
+                elog::info("ticket THROWOUT cfi:", cfiCode,
+                           " day:", ut.toDate(data[Trading::t_time]));
+#endif
             }
 
             if (data[Trading::t_qty] > 0 &&
                 FixPtr->_fix_symbols[cfiCode].dia == DoIAction::THROWOUT) {
                 // 涨跌板
                 FixPtr->_fix_symbols[cfiCode].dia = DoIAction::LIST;
-
-                elog::info("ticket list cfi:", cfiCode);
+#ifdef DEBUG
+                elog::info("ticket list cfi:", cfiCode,
+                           " day:", ut.toDate(data[Trading::t_time]));
+#endif
             }
 
             delisting(cfiCode, data[Trading::t_time], sid);

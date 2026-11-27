@@ -44,9 +44,7 @@
 
 #ifndef RINGLOOP_INC
 #define RINGLOOP_INC
-#include <cmath>
 #include <cstddef>
-#include <numeric>
 #include <thread>
 #include <vector>
 
@@ -123,7 +121,7 @@ public:
     void fixed(e2::Int_e);
 
     e2::Int_e get(std::thread::id, e2::Int_e, std::size_t);
-    bool Ptr(e2::Int_e, double **ptr, std::size_t);
+    bool Ptr(e2::Int_e, double** ptr, std::size_t);
     e2::Bool update(e2::Int_e id, std::size_t, e2::Int_e x);
     e2::Bool update(std::thread::id, e2::Int_e id, std::size_t, e2::Int_e x);
 

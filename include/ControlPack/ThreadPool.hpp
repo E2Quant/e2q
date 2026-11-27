@@ -47,6 +47,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
+#include <functional>
 #include <future>
 #include <mutex>
 #include <queue>
@@ -74,8 +75,7 @@ public:
         if (FixPtr->_cash._thread_pos.size() > 0) {
             for (auto it : FixPtr->_cash._thread_pos) {
                 // std::cout << "thread_pos == " << it.first
-                //           << "  post:" << it.second._postion <<
-                //           std::endl;
+                //           << "  post:" << it.second._postion << std::endl;
                 _thread_queue.push(it.first);
             }
         }
@@ -114,17 +114,16 @@ public:
         }
     }
     void job_init(func_type<T, std::thread::id> f) { _job_init = std::move(f); }
-    void jobs(func_type<T, T, std::size_t, std::thread::id> f)
+    void jobs(func_type_ret<std::size_t, T, T, T, std::thread::id> f)
     {
         _job_fun = std::move(f);
     }
-    void emit(T t)
+    void emit(T t, T timestamp)
     {
         // std::unique_lock lock(guard);
         // std::cout << "emit" << std::endl;
-        SeqType m = 0;
         for (auto it = _arg_jobs.begin(); it != _arg_jobs.end(); ++it) {
-            it->second.push({t, m});
+            it->second.push({t, timestamp});
         }
         cv.notify_all();
     }
@@ -164,7 +163,8 @@ private:
          * 如果设置为 true 的话，就会完全运行完成才退出来
          */
         while (_active) {
-            thread_local std::packaged_task<void()> job;
+            thread_local std::packaged_task<std::size_t()> job;
+            std::future<std::size_t> result;
             {
                 if (!_active && _arg_jobs[_id].empty()) {
                     elog::echo("exit");
@@ -180,6 +180,7 @@ private:
                         [&] { return !_arg_jobs[_id].empty() || !_active; });
 
                 if (!_active) {
+                    // elog::bug("not active exit");
                     break;
                 }
                 if (_arg_jobs.count(_id) == 0) {
@@ -190,15 +191,26 @@ private:
                 _arg_jobs[_id].pop();
 
                 std::size_t tnum = _thread_number.at(_id);
-                std::packaged_task<void()> task(
-                    std::bind(_job_fun, arg.first, tnum, _num_threads, _id));
+#ifdef DEBUG
+                llog::warn("pool start");
+#endif
+                std::packaged_task<std::size_t()> task(
+                    std::bind(_job_fun, arg.first, tnum, arg.second, _id));
                 job.swap(task);
+#ifdef DEBUG
+                result = job.get_future();
+#endif
             }
             job();
+
+#ifdef DEBUG
+            auto rets = result.get();
+            llog::warn("pool result:", rets);
+#endif
         }
     }
     /* =============  DATA MEMBERS  =================== */
-    func_type<T, T, std::size_t, std::thread::id> _job_fun{nullptr};
+    func_type_ret<std::size_t, T, T, T, std::thread::id> _job_fun{nullptr};
     func_type<T, std::thread::id> _job_init{nullptr};
 
     std::size_t _num_threads = 0;

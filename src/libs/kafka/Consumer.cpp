@@ -491,17 +491,14 @@ void KfConsumeCb::SymbolExrd(const char* p, int sz)
         ExRD c_node = FinFabr->_exrd[cfiCode].back();
 
         if (c_node._ymd > node._ymd) {
-#ifdef DEBUG
             elog::info("exist:", c_node._ymd, " now ymd:", node._ymd);
-#endif
             return;
         }
         if (c_node._ymd == node._ymd && c_node._extype == node._extype) {
             // 小于日是线级别的时候，可能会重复传送这个数据
             // 在这儿过滤一下
-#ifdef DEBUG
-            elog::bug("exist:", c_node._ymd, " now ymd:", node._ymd);
-#endif
+            elog::bug("exist:", c_node._ymd, " now ymd:", node._ymd,
+                      " extype:", node._extype);
             return;
         }
         FinFabr->_exrd.at(cfiCode).push_back(node);
@@ -518,7 +515,7 @@ void KfConsumeCb::SymbolExrd(const char* p, int sz)
         std::string check_sql = elog::format(
             "SELECT id FROM exdr WHERE symbol = %s AND extype=%d AND ymd=%ld "
             "LIMIT 1;",
-            cfi_str.c_str(), saxm.category, node._ymd);
+            cfi_str.c_str(), saxm.category, (std::size_t)node._ymd);
 
         bool r = SelectSQL(gsql, check_sql);
         if (r && gsql->tuple_size() > 0) {
@@ -848,9 +845,14 @@ void KfConsumeCb::CustomMsg(const char* ptr, int sz, int64_t moffset)
 void KfConsumeCb::TicketMsg(const char* ptr, int sz, int64_t moffset)
 {
     MarketTickMessage mtm;
-    int isOk = mtm.mtm(ptr, sz);
+    int mlen = (int)mtm.mtmLen();
+    if (sz != mlen) {
+        elog::bug("sz:", sz, "  mlen: ", mlen);
+        return;
+    }
+
+    int isOk = mtm.mtm(ptr);
     if (isOk > 0) {
-        elog::bug("sz:", sz, "  mlen: ", isOk);
         return;
     }
     // if (mtm.Aligned == Aligned_t::PULL) {

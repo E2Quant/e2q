@@ -103,7 +103,7 @@ void ScriptThread::init(const char* file,
     switch (_type) {
         case e2lType::_EA: {
             FixPtr = std::make_shared<e2q::FinancialInstrument>();
-            FixPtr->_offers = e2::Offers::OF_Tick;
+            FixPtr->_offers = e2::Offers::OF_Index;
             FixPtr->_ok = e2::InitOk::I_Proc;
             FixPtr->_gmt = 0;
             FixPtr->_analy.cash = 999000.0;

@@ -213,6 +213,20 @@ struct MarketTickMessage : public BaseMessage {
     char match = 'n';  // not match ticket, yes match ticket
                        // fixapplication matcher use this
 
+    std::size_t mtmLen()
+    {
+        mlen = 1;
+        mlen += sizeof(CfiCode);
+        mlen += sizeof(unix_time);
+        mlen += sizeof(frame);
+        mlen++;  // side
+        mlen += sizeof(price) - 2;
+        mlen += sizeof(qty) - 2;
+        mlen += sizeof(number);
+        mlen += sizeof(match);
+
+        return mlen;
+    }
     /*
      * ===  FUNCTION  =============================
      *
@@ -224,24 +238,10 @@ struct MarketTickMessage : public BaseMessage {
      *
      * ============================================
      */
-    int mtm(const char* ptr, int sz)
+    int mtm(const char* ptr)
     {
         std::size_t idx = 0;
-        mlen = 1;
-        mlen += sizeof(CfiCode);
-        mlen += sizeof(unix_time);
-        mlen += sizeof(frame);
-        mlen++;  // side
-        mlen += sizeof(price) - 2;
-        mlen += sizeof(qty) - 2;
-        mlen += sizeof(number);
-        mlen += sizeof(match);
 
-        if (sz != (int)mlen) {
-            printf("sz:%d  mlen:%ld \n", sz, mlen);
-
-            return mlen;
-        }
         idx += parse_uint_t(ptr + idx, CfiCode);
 
         if (CfiCode > 0) {

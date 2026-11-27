@@ -49,6 +49,7 @@
 #include "E2LScript/e2lLead.hpp"
 #include "E2LScript/foreign.hpp"
 #include "E2LScript/util_inline.hpp"
+#include "FeedPack/Container.hpp"
 #include "Toolkit/GlobalConfig.hpp"
 #include "Toolkit/Norm.hpp"
 #include "Toolkit/Util.hpp"
@@ -324,11 +325,8 @@ e2::Int_e BarSize(e2::Int_e id, e2::Int_e timeframe)
     if (timeframe == e2::TimeFrames::PERIOD_CURRENT) {
         timeframe = e2q::FixPtr->_current_tf;
     }
-    e2::Int_e ret = 0;
-    if (e2q::e2l_cnt != nullptr) {
-        ret = e2q::e2l_cnt->data_ptr->writed(_id, timeframe);
-    }
 
+    e2::Int_e ret = e2q::e2l_bar_ohlc.idx(_id, timeframe);
     return VALNUMBER(ret);
 } /* -----  end of function BarSize  ----- */
 
@@ -352,11 +350,8 @@ e2::Int_e BarNumber(e2::Int_e id, e2::Int_e timeframe)
     if (timeframe == e2::TimeFrames::PERIOD_CURRENT) {
         timeframe = e2q::FixPtr->_current_tf;
     }
-    e2::Int_e ret = 0;
-    if (e2q::e2l_cnt != nullptr) {
-        ret = e2q::e2l_cnt->data_ptr->rows(_id, timeframe);
-    }
 
+    e2::Int_e ret = e2q::e2l_bar_ohlc.row(_id, timeframe);
     return VALNUMBER(ret);
 } /* -----  end of function BarNumber  ----- */
 
@@ -379,8 +374,11 @@ e2::Bool Bar(e2::Int_e id, e2::TimeFrames timeframe, e2::Int_e shift)
     if (id < 0) {
         return e2::Bool::B_FALSE;
     }
-    size_t stock = NUMBERVAL(id);
-    shift = NUMBERVAL(shift);
+    std::size_t stock = NUMBERVAL(id);
+    std::size_t _shift = NUMBERVAL(shift);
+    if (_shift < 0) {
+        _shift = 0;
+    }
     timeframe = (e2::TimeFrames)NUMBERVAL(timeframe);
 
     if (timeframe == e2::TimeFrames::PERIOD_CURRENT) {
@@ -388,7 +386,7 @@ e2::Bool Bar(e2::Int_e id, e2::TimeFrames timeframe, e2::Int_e shift)
     }
     std::thread::id pid;
     E2LBAR(pid);
-    e2::Bool _bool = e2q::e2l_bar_ohlc.update(pid, stock, timeframe, shift);
+    e2::Bool _bool = e2q::e2l_bar_ohlc.update(pid, stock, timeframe, _shift);
 
     return _bool;
 } /* -----  end of function Bar  ----- */
@@ -493,20 +491,8 @@ e2::Int_e iHighest(e2::Int_e id, e2::TimeFrames timeframe, e2::BarType bt,
     count = NUMBERVAL(count);
     start = NUMBERVAL(start);
 
-    int isread = 0;
-    e2::Int_e ret = 0;
-    std::array<e2q::SeqType, ohlc_column> ohlc;
-    if (e2q::e2l_cnt != nullptr) {
-        e2::Int_e next = count + start;
-        for (e2::Int_e shift = start; shift < next; shift++) {
-            isread = e2q::e2l_cnt->data_ptr->read(ohlc, id, timeframe, shift);
-
-            if (isread != -1) {
-                e2::Int_e high = ret > ohlc[bt] ? ret : ohlc[bt];
-                ret = high;
-            }
-        }
-    }
+    e2::Int_e ret =
+        e2q::e2l_bar_ohlc.HighPrice(id, timeframe, bt, count, start);
 
     return ret;
 } /* -----  end of function iHighest  ----- */
@@ -732,7 +718,7 @@ e2::Bool ExdiLoop(e2::Int_e id)
  *
  * ============================================
  */
-e2::Int_e ExdiCash(e2 ::Int_e id)
+e2::Int_e ExdiCash(e2::Int_e id)
 {
     e2::Int_e ret = e2q::ExdiSymList.cash(id);
     return ret;

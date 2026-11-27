@@ -49,6 +49,7 @@
 #include "E2LScript/ExternClazz.hpp"
 #include "OMSPack/OrderBook/Order.hpp"
 #include "Toolkit/Norm.hpp"
+#include "Toolkit/UtilTime.hpp"
 #include "assembler/BaseType.hpp"
 #include "libs/kafka/protocol/proto.hpp"
 namespace e2q {
@@ -337,7 +338,8 @@ e2::Int_e TraderAlgorithms::CheckClose(SeqType ticket,
 
     std::size_t ctime = oi->getTime();
     std::size_t now = FinFabr->_stock.at(0)[Trading::t_time];
-    std::size_t startTime = now - (now % 86400);
+    std::size_t startTime = now - (now % (86400 * DEF_NSEC));
+    UtilTime ut;
 
     switch (FinFabr->_settlement) {
         case 0:

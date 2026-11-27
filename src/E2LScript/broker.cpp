@@ -206,10 +206,13 @@ void EnableExdividend(e2::Bool e)
  */
 e2::Int_e ExDivPrice(e2::Int_e cfi)
 {
-    if (e2q::FixPtr == nullptr || e2q::FinFabr == nullptr) {
+    FIN_FABR_IS_NULL_RETURN();
+    if (cfi == 0) {
+        llog::echo("cfi is index has not exdiv");
         return 0;
     }
     return e2q::ExdiSymList.getPrice(cfi);
+
 } /* -----  end of function ExDivPrice  ----- */
 
 /*
@@ -351,7 +354,7 @@ void BrokerBook(e2::BookType bt)
 {
     FIN_FABR_IS_NULL();
     e2q::FinFabr->_BookType = (e2::BookType)NUMBERVAL(bt);
-    llog::echo("book Type:", e2q::FinFabr->_BookType);
+    // llog::echo("book Type:", e2q::FinFabr->_BookType);
 } /* -----  end of function BrokerBook  ----- */
 
 /*

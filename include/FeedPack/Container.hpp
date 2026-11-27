@@ -45,6 +45,7 @@
 #ifndef CONTAINER_INC
 #define CONTAINER_INC
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -73,7 +74,8 @@ namespace e2q {
  */
 
 struct __CellShape {
-    size_t idx;            // data idx
+    //    std::size_t qidx = 0;  // strategy base call idx
+    std::size_t idx = 0;   // data idx
     e2::TimeFrames frame;  //
     std::shared_ptr<SilkPermit<SeqType>> data;
 }; /* ----------  end of struct CellShape  ---------- */
@@ -126,6 +128,7 @@ public:
 
     SeqType aquire();
     std::size_t now() { return _now; }
+
     void wait_for();
     void emit();
     void quit();
@@ -135,7 +138,10 @@ public:
     int tail(std::array<SeqType, ohlc_column>&);
     int read(std::array<SeqType, ohlc_column>&, std::size_t, std::size_t,
              std::size_t);
-    std::size_t idx(std::size_t, std::size_t);
+    //    int idx(std::size_t, std::size_t, std::array<std::size_t, 3>&);
+    int idx(std::size_t, std::size_t);
+    // void StrageyIdx();
+
     template <typename std::size_t Nr = 10>
     int reads(std::array<std::array<SeqType, ohlc_column>, Nr>& ohlcs,
               std::size_t stock, std::size_t timeframe)

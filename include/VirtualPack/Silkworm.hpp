@@ -308,8 +308,8 @@ public:
             return -1;
         }
         std::size_t m = ATOMICSIZT_T(_writingIndex);
-        if (m == 0) {
-            // elog::bug("_writingIndex == 0");
+        if (m == 0 && ATOMICEQ(_writedIndex, _writingIndex)) {
+            elog::bug("_writingIndex == 0");
             return 0;
         }
         return *_writedIndex;
@@ -643,6 +643,7 @@ public:
         }
         return row;
     }
+
     template <typename std::size_t Nc = 10>
     int tail(std::array<T, Nc>* data, const int row)
     {
@@ -773,11 +774,11 @@ public:
         if (Nc != _mulberry.column) {
             elog::bug("Nm must eq column, Nc:", Nc,
                       "  column:", _mulberry.column);
-            return -1;
+            return -2;
         }
         if (ATOMICEQ(_writedIndex, _writingIndex)) {
             // elog::bug("data not init");
-            return -1;
+            return -3;
         }
 
         size_t now = hash_row();
@@ -786,10 +787,10 @@ public:
             (writed < row ? (_mulberry.row - row + writed) % _mulberry.row
                           : writed - row);
 
-        if (row > now) {
+        if (row > now || realRow < 0) {
             // it's the last row
-            elog::bug("row -gt bottom row:", row, " now:", now);
-            return -1;
+            // elog::bug("row -gt bottom row:", row, " now:", now);
+            return -4;
         }
 
         size_t index = 0, column = 0;

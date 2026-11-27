@@ -63,6 +63,7 @@
 
 #include "ControlPack/Beam.hpp"
 #include "Coordinate/Trigger.hpp"
+#include "E2L/E2LType.hpp"
 #include "E2LScript/ExternClazz.hpp"
 #include "FeedPack/Container.hpp"
 #include "MessagePack/RingLoop.hpp"
@@ -223,12 +224,10 @@ inline Silk_t e2l_silk;
 struct __BarOHLC_t {
     void init(std::thread::id _id)
     {
-        std::array<e2q::SeqType, ohlc_column> bar{0};
-
         if (_bar_ohlc.count(_id) == 0) {
             BasicLock _lock(_EMute);
-            std::size_t idx = 0;
-            _bar_ohlc.insert({_id, {idx, bar}});
+            __ohlc_t ohlc_val;
+            _bar_ohlc.insert({_id, ohlc_val});
         }
     }
 
@@ -251,8 +250,48 @@ struct __BarOHLC_t {
         return r;
     }
 
+    e2::Int_e HighPrice(std::size_t stock, std::size_t timeframe,
+                        std::size_t bt, e2::Int_e count, e2::Int_e start)
+    {
+        int isread = 0;
+        e2::Int_e ret = 0;
+        std::array<e2q::SeqType, ohlc_column> ohlc;
+        if (e2q::e2l_cnt != nullptr) {
+            e2::Int_e next = count + start;
+            for (e2::Int_e shift = start; shift < next; shift++) {
+                isread =
+                    e2q::e2l_cnt->data_ptr->read(ohlc, stock, timeframe, shift);
+
+                if (isread != -1) {
+                    e2::Int_e high = ret > ohlc[bt] ? ret : ohlc[bt];
+                    ret = high;
+                }
+            }
+        }
+        return ret;
+    }
+
+    e2::Int_e row(std::size_t _id, e2::Int_e timeframe)
+    {
+        e2::Int_e ret = 0;
+        if (e2q::e2l_cnt != nullptr) {
+            ret = e2q::e2l_cnt->data_ptr->rows(_id, timeframe);
+        }
+
+        return ret;
+    }
+
+    e2::Int_e idx(std::size_t stock, std::size_t timeframe)
+    {
+        e2::Int_e ret = 0;
+        if (e2q::e2l_cnt != nullptr) {
+            ret = e2q::e2l_cnt->data_ptr->idx(stock, timeframe);
+        }
+        return ret;
+    }
+
     e2::Bool update(std::thread::id _id, size_t stock, e2::TimeFrames timeframe,
-                    e2::Int_e shift)
+                    std::size_t shift)
     {
         e2::Bool _bool = e2::Bool::B_FALSE;
 
@@ -260,23 +299,81 @@ struct __BarOHLC_t {
             elog::bug("e2l_cnt is null");
             return _bool;
         }
-        std::size_t idx = e2q::e2l_cnt->data_ptr->idx(stock, timeframe);
-        // if (idx == _bar_ohlc.at(_id).idx) {
+
+        // __ohlc_t ohlc = _bar_ohlc.at(_id);
+        // if (idx == ohlc.idx && ohlc.shift == shift && ohlc.tf == timeframe) {
         //     return e2::Bool::B_TRUE;
         // }
 
         BasicLock _lock(_EMute);
         clear(_id);
-        e2::Int_e ret = 0;
+        e2::Int_e ret = e2q::e2l_cnt->data_ptr->read(_bar_ohlc.at(_id).ohlc,
+                                                     stock, timeframe, shift);
 
-        ret = e2q::e2l_cnt->data_ptr->read(_bar_ohlc.at(_id).ohlc, stock,
-                                           timeframe, shift);
-        if (ret != -1) {
-            _bar_ohlc.at(_id).idx = idx;
-            _bool = e2::Bool::B_TRUE;
+        if (shift == 1 && stock > 0) {
+            std::size_t ctime = _bar_ohlc.at(_id).script_timestamp;
+            std::size_t now_tt = e2q::e2l_cnt->data_ptr->now();
+
+            // 当前一个周期的时间
+
+            std::size_t now_ohlc_t = _bar_ohlc.at(_id).ohlc[OHLC_T::ohlc_t];
+            // 转成秒数
+            std::uint32_t time_sec = timeframe * 60 * DEF_NSEC;
+            int frame = 0;
+            if (now_tt > now_ohlc_t) {
+                frame = int((now_tt - ctime) / time_sec);
+                if (frame > 0) {
+                    frame -= 1;
+                }
+            }
+            else {
+                frame = int((now_ohlc_t - ctime) / time_sec);
+            }
+
+            if (frame > 0) {
+                shift += frame;
+                ret = e2q::e2l_cnt->data_ptr->read(_bar_ohlc.at(_id).ohlc,
+                                                   stock, timeframe, shift);
+            }
+#ifdef DEBUG
+            UtilTime ut;
+            std::size_t otime = _bar_ohlc.at(_id).ohlc[OHLC_T::ohlc_t];
+            llog::echo("ohlc 5m frame time:", ut.toDate(otime),
+                       " ohlc close:", _bar_ohlc.at(_id).ohlc[OHLC_T::close_t],
+                       //  " idx0:", idxs[0], " idx1:", idxs[1],
+                       " time frame:", timeframe, " stock:", stock,
+                       " shift:", shift, " ret:", ret, " frame:", frame,
+                       " now_ohlc_t:", now_ohlc_t, " now_tt:", now_tt,
+                       " script:", _bar_ohlc.at(_id).script_timestamp);
+#endif
         }
 
-        return _bool;
+        if (ret < 0) {
+            //  llog::bug("error ret :", ret);
+            return _bool;
+        }
+
+        _bar_ohlc.at(_id).stock = stock;
+        _bar_ohlc.at(_id).tf = timeframe;
+        _bar_ohlc.at(_id).shift = shift;
+
+        return e2::Bool::B_TRUE;
+    }
+    void now_timestamp(std::thread::id id, std::size_t now)
+    {
+        if (_bar_ohlc.count(id) == 0 || e2q::e2l_cnt == nullptr) {
+            elog::bug("e2l_cnt is null");
+            return;
+        }
+        _bar_ohlc.at(id).script_timestamp = now;
+        // if (_bar_ohlc.at(id).start_timestamp == 0) {
+        //   _bar_ohlc.at(id).start_timestamp = now;
+        //}
+        // _bar_ohlc.at(id).work_timestamp = now;
+        // std::size_t frame = (_bar_ohlc.at(id).work_timestamp -
+        //                      _bar_ohlc.at(id).start_timestamp) /
+        //                     300;
+        // llog::echo("frame:", frame);
     }
 
 private:
@@ -288,10 +385,15 @@ private:
     }
 
     struct __ohlc_t {
-        std::size_t idx;
-        std::array<e2q::SeqType, ohlc_column> ohlc;
-        std::size_t shift;
+        // 当前一笔报价的时间
+        std::size_t script_timestamp = 0;
+
+        std::size_t stock = 0;
+        std::array<e2q::SeqType, ohlc_column> ohlc{0};
+        std::size_t shift = 0;
+        e2::TimeFrames tf;
     }; /* ----------  end of struct __ohlc_t  ---------- */
+    // std::array<std::size_t, 3> idxs{0};
 
     std::map<std::thread::id, __ohlc_t> _bar_ohlc;
 
@@ -702,11 +804,15 @@ struct __ExdiType {
             _exdi_price[cfi] = price;
         }
     }
+
     e2::Int_e getPrice(e2::Int_e cfi)
     {
         e2::Int_e ret = 0;
         if (_exdi_price.count(cfi) == 1) {
             ret = _exdi_price.at(cfi);
+        }
+        if (ret <= 0) {
+            elog::bug("cfi is bad:", cfi);
         }
 
         return ret;

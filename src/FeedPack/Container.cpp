@@ -56,6 +56,7 @@
 #include "E2LScript/e2lLead.hpp"
 #include "Toolkit/Norm.hpp"
 #include "Toolkit/Util.hpp"
+#include "Toolkit/UtilTime.hpp"
 
 namespace e2q {
 
@@ -129,6 +130,7 @@ void Container::InitCell()
                 CellShape cell;
                 cell.frame = t;
                 cell.idx = 0;
+
                 cell.data =
                     _source_ptr->MemPtr<SilkPermit<SeqType>>(ohlc_column);
                 _cells[id].push_back(cell);
@@ -185,9 +187,13 @@ int Container::push(std::array<e2q::SeqType, trading_protocols>& data)
     SeqType trad_time = data[Trading::t_time];
 
     // 毫秒 和秒的问题
-    std::size_t timestamp = trad_time / 1000;
+    std::size_t timestamp = trad_time / DEF_NSEC;
 
-    _now = trad_time;
+    if (FixPtr->_onOpen) {
+        // 强制前置时间
+        timestamp -= frame * minute;
+    }
+
     std::size_t intervalTime = 0;
     std::size_t startTime = 0;
     if (search == _cells.end()) {
@@ -201,11 +207,6 @@ int Container::push(std::array<e2q::SeqType, trading_protocols>& data)
     std::size_t gmtTime = 0;
     if (FixPtr->_gmt > 0) {
         gmtTime = ut.offset_gmt();
-    }
-
-    if (FixPtr->_onOpen) {
-        // 强制前置时间
-        timestamp -= frame * minute;
     }
 
     for (std::size_t m = 0; m < _cells.at(stock).size(); m++) {
@@ -283,11 +284,13 @@ int Container::push(std::array<e2q::SeqType, trading_protocols>& data)
         }
         /* -----  end switch  ----- */
 
-        startTime = startTime * 1000;
+        startTime = startTime * DEF_NSEC;
 
         ohlc = {0};
         ret = _cells.at(stock).at(m).data->read(&ohlc);
         pause = false;
+
+        _now = timestamp * DEF_NSEC;
 
         if (stock > 0) {
             row = _cells.at(stock).at(m).data->hash_row();
@@ -317,6 +320,17 @@ int Container::push(std::array<e2q::SeqType, trading_protocols>& data)
             else {
                 _cells.at(stock).at(m).data->insert(ohlc);
             }
+
+#ifdef DEBUG
+
+            if (stock > 0 && time_flag == e2::TimeFrames::PERIOD_M) {
+                std::uint64_t total = _cells.at(stock).at(m).data->total();
+                llog::echo("start:", startTime,
+                           " start data:", ut.toDate(startTime),
+                           " trade:", ut.toDate(trad_time), "stock:", stock,
+                           " tf:", time_flag, "  total:", total);
+            }
+#endif
         }
         else {
             if (data[Trading::t_price] > ohlc[OHLC_T::high_t]) {
@@ -644,24 +658,25 @@ std::uint64_t Container::writed(std::size_t id, std::size_t timeframe)
  *
  * ============================================
  */
-std::size_t Container::idx(std::size_t stock, std::size_t timeframe)
+int Container::idx(std::size_t stock, std::size_t timeframe)
 {
     if (_cells.count(stock) == 0) {
         elog::bug("bug stock:", stock);
         for (auto it : _cells) {
             elog::info("cells system cfi code:", it.first);
         }
-        return 0;
+        return -1;
     }
-
     for (auto cell : _cells.at(stock)) {
         if (cell.frame == timeframe) {
-            return cell.idx;
+            return cell.data->total();
         }
     }
-    return 0;
+
+    return -1;
 
 } /* -----  end of function Container::idx  ----- */
+
 /*
  * ===  FUNCTION  =============================
  *
@@ -676,7 +691,7 @@ std::size_t Container::idx(std::size_t stock, std::size_t timeframe)
 int Container::read(std::array<SeqType, ohlc_column>& ohlc, std::size_t stock,
                     std::size_t timeframe, std::size_t shift)
 {
-    int ret = -1;
+    int ret = -10;
     std::size_t m = 0;
 
     if (_cells.count(stock) == 0) {
@@ -686,10 +701,14 @@ int Container::read(std::array<SeqType, ohlc_column>& ohlc, std::size_t stock,
     int rows = 0;
     for (auto cell : _cells.at(stock)) {
         if (cell.frame == timeframe) {
-            rows = _cells.at(stock).at(m).data->writed();
+            rows = _cells.at(stock).at(m).data->total();
             if (rows >= (int)shift) {
                 ret = _cells.at(stock).at(m).data->read(&ohlc, shift);
             }
+            // if (ret < 0) {
+            //     elog::bug("stock:", stock, " tf:", timeframe, "rows:", rows,
+            //               " shift:", shift, " ret:", ret);
+            // }
 
             break;
         }

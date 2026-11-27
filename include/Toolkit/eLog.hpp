@@ -55,6 +55,7 @@
 #include <string>
 
 #include "Colors.hpp"
+#include "Toolkit/UtilTime.hpp"
 #include "Util.hpp"
 namespace e2q {
 
@@ -91,13 +92,16 @@ void log_cout(const char* file, const char* functionName, long lineNumber,
               std::string color, Args&&... args)
 {
     std::time_t t = std::time(nullptr);
+    UtilTime ut;
+    long nsec = ut.nsec();
+
+    struct tm* ttm = std::localtime(&t);
 
 #ifdef DEBUG
-    std::cout << KCYN
-              << std::put_time(std::localtime(&t), "%Y-%m-%d %H:%M:%S %Z")
-              << ":" << getpid() << "=>[" << base_name(std::string(file))
-              << "::" << functionName << " line." << lineNumber << "] " << RST
-              << color;
+    std::cout << KCYN << std::put_time(ttm, "%Y-%m-%d %H:%M:%S") << "." << nsec
+              << std::put_time(ttm, " %Z") << ":" << getpid() << "=>["
+              << base_name(std::string(file)) << "::" << functionName
+              << " line." << lineNumber << "] " << RST << color;
     (std::cout << ... << args) << RST << std::endl;
 #else
     //  const char *log_file = GlobalMainArguments.log_dir.c_str();
@@ -114,10 +118,10 @@ void log_cout(const char* file, const char* functionName, long lineNumber,
     //   std::ofstream cout(log_file, std::ios::app);
     if (GlobalMainArguments.log_io.is_open()) {
         GlobalMainArguments.log_io
-            << KCYN << std::put_time(std::localtime(&t), "%Y-%m-%d %H:%M:%S %Z")
-            << ":" << getpid() << "=>[" << base_name(std::string(file))
-            << "::" << functionName << " line." << lineNumber << "] " << RST
-            << color;
+            << KCYN << std::put_time(ttm, "%Y-%m-%d %H:%M:%S") << "." << nsec
+            << std::put_time(ttm, " %Z") << ":" << getpid() << "=>["
+            << base_name(std::string(file)) << "::" << functionName << " line."
+            << lineNumber << "] " << RST << color;
         (GlobalMainArguments.log_io << ... << args) << RST << std::endl;
     }
 #endif

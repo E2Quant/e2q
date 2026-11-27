@@ -298,6 +298,11 @@ void E2LFunList()
     AddFun(Ceil, 1, "FCeil", E2L_RETURN, "(value);");
     AddFun(Floor, 1, "FFloor", E2L_RETURN, "(value);");
 
+    AddFun(Log, 1, "FLog", E2L_RETURN, "(value);");
+    AddFun(Log2, 1, "FLog2", E2L_RETURN, "(value);");
+    AddFun(Log10, 1, "FLog10", E2L_RETURN, "(value);");
+
+    AddFun(Pow, 2, "FPow", E2L_RETURN, "(value, exp);");
     /**
      * math end
      */

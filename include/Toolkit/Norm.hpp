@@ -126,6 +126,7 @@ Side
 
 */
 
+// 外部撮合的报价
 enum __MatchType {
     _not = 0,
     _yes
@@ -160,13 +161,21 @@ typedef SeqType _ohlc_t;
  */
 
 enum OHLC_T {
+    // ohlc time
     ohlc_t = 0,
+    // ohlc open
     open_t,
+    // ohlc high
     high_t,
+    // ohlc low
     low_t,
+    // ohlc close
     close_t,
+    // ohlc volume
     volume_t,
+    // ohlc adjclose
     adjclose_t,
+    // out oms 是不是外部撮合的报价
     match_t
 }; /* ----------  end of enum OHLC_T  ---------- */
 
@@ -180,7 +189,7 @@ typedef enum OHLC_T OHLC_T;
 #define DEF_CLOSE "close"
 #define DEF_VOLUME "volume"
 
-#define ohlc_column 7
+#define ohlc_column 8
 
 #define UNIT 1000               //  1 second == 1,000 microsecond
 #define MINUTE (UNIT * 60)      // one minute
@@ -489,7 +498,7 @@ struct __MarketInfo {
     std::string _fix_cfg;               //  cfg path
     std::vector<TradeTime> _tradetime;  // trade time
     e2::InitOk _ok;                     // init ok
-    e2::Int_e _offer_time = 0;          //  每笔报价时间的间隔,如果没有默认100
+    e2::Int_e _offer_time = 5;          //  每笔报价时间的间隔,如果没有默认100
     e2::Int_e _pending_expiration_time = 24 * 60 * 60;
     /**
      * order swap rate

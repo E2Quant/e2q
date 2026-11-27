@@ -53,6 +53,9 @@
 #include "Norm.hpp"
 namespace e2q {
 #define DEF_MIN_SECOND 3745571651
+
+// 秒转豪秒
+#define DEF_NSEC 1000
 /*
  * =====================================================================================
  *        Class:  UtilTime
@@ -73,13 +76,14 @@ public:
 
     /* ====================  OPERATORS =======================================
      */
-    _millisecond strtostamp(std::string timestr, const char *fmt);
-    std::string stamptostr(size_t now, const char *fmt);
+    _millisecond strtostamp(std::string timestr, const char* fmt);
+    std::string stamptostr(size_t now, const char* fmt);
     std::string toDate(size_t now);
-    std::string millitostr(_millisecond now, const char *fmt, bool ext);
-    std::string millitostr(_millisecond now, const char *fmt);
+    std::string millitostr(_millisecond now, const char* fmt, bool ext);
+    std::string millitostr(_millisecond now, const char* fmt);
 
     _millisecond milliseconds();
+    long nsec();
     size_t time();
 
     void usec();
@@ -92,7 +96,7 @@ public:
      * day = 2024-04-20
      * fmt = %Y-%m-%d
      */
-    time_t daytm(std::string &day, std::string &fmt);
+    time_t daytm(std::string& day, std::string& fmt);
 
     time_t first_of_the_week(time_t, bool gmt = true);
 

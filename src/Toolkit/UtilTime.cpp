@@ -88,7 +88,7 @@ _millisecond UtilTime::strtostamp(std::string timestr, const char* fmt)
     auto time_point = std::chrono::system_clock::from_time_t(std::mktime(&tm));
     _millisecond time_stamp =
         time_point.time_since_epoch() / std::chrono::milliseconds(1) +
-        std::atof(snext) * 1000.0f;
+        std::atof(snext) * float(DEF_NSEC);
 
     return time_stamp;
 
@@ -113,7 +113,7 @@ std::string UtilTime::stamptostr(size_t now, const char* fmt)
     }
     if (now > DEF_MIN_SECOND) {
         // std::cerr << "now is  millisecond:" << now << std::endl;
-        now /= 1000;
+        now /= DEF_NSEC;
     }
     std::time_t tmp = now;
     std::tm* t = std::localtime(&tmp);
@@ -174,8 +174,8 @@ std::string UtilTime::millitostr(_millisecond now, const char* fmt, bool ext)
     if (now < DEF_MIN_SECOND) {
         std::cerr << "now is not millisecond:" << now << std::endl;
     }
-    std::time_t tmp = now / 1000;
-    int mill = now % 1000;
+    std::time_t tmp = now / DEF_NSEC;
+    int mill = now % DEF_NSEC;
 
     std::tm* t = std::localtime(&tmp);
 
@@ -211,6 +211,26 @@ _millisecond UtilTime::milliseconds()
     return millisecond_since_epoch / UNIT;
 
 } /* -----  end of function UtilTime::miscoseconds  ----- */
+
+/*
+ * ===  FUNCTION  =============================
+ *
+ *         Name:  UtilTime::nsec
+ *  ->  void *
+ *  Parameters:
+ *  - size_t  arg
+ *  Description:
+ *
+ * ============================================
+ */
+long UtilTime::nsec()
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    struct tm ltm;
+    localtime_r(&ts.tv_nsec, &ltm);
+    return ts.tv_nsec / 1000000L;
+} /* -----  end of function UtilTime::nsec  ----- */
 
 /*
  * ===  FUNCTION  =============================

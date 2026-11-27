@@ -44,11 +44,7 @@
 
 #include <cmath>
 #include <cstddef>
-#include <numeric>
 #include <string>
-#include <thread>
-#include <utility>
-#include <vector>
 
 #include "E2L/E2LType.hpp"
 #include "E2LScript/ExternClazz.hpp"
@@ -147,9 +143,7 @@ e2::Bool ArrayAdd(e2::Int_e id, e2::Int_e val, const char* _vname,
     id = NUMBERVAL(id);
 
     e2::Bool ret = e2q::e2_share_array.add(id, val);
-    if (ret == e2::Bool::B_FALSE) {
-        llog::bug("id:", id);
-    }
+
     return ret;
 } /* -----  end of function AddArray  ----- */
 /*
@@ -564,5 +558,82 @@ e2::Int_e Floor(e2::Int_e v)
     return VALNUMBER(vd);
 
 } /* -----  end of function Floor  ----- */
+
+/*
+ * ===  FUNCTION  =============================
+ *
+ *         Name:  Log
+ *  ->  void *
+ *  Parameters:
+ *  - size_t  arg
+ *  Description:
+ *
+ * ============================================
+ */
+e2::Int_e Log(e2::Int_e v)
+{
+    double vd = (double)NUMBERVAL(v);
+    vd = std::log(vd);
+    return VALNUMBER(vd);
+} /* -----  end of function Log  ----- */
+
+/*
+ * ===  FUNCTION  =============================
+ *
+ *         Name:  Log2
+ *  ->  void *
+ *  Parameters:
+ *  - size_t  arg
+ *  Description:
+ *
+ * ============================================
+ */
+e2::Int_e Log2(e2::Int_e v)
+{
+    double vd = (double)NUMBERVAL(v);
+    vd = std::log2(vd);
+    return VALNUMBER(vd);
+
+} /* -----  end of function Log2  ----- */
+
+/*
+ * ===  FUNCTION  =============================
+ *
+ *         Name:  Log10
+ *  ->  void *
+ *  Parameters:
+ *  - size_t  arg
+ *  Description:
+ *
+ * ============================================
+ */
+e2::Int_e Log10(e2::Int_e v)
+{
+    double vd = (double)NUMBERVAL(v);
+    vd = std::log10(vd);
+    return VALNUMBER(vd);
+
+} /* -----  end of function Log10  ----- */
+
+/*
+ * ===  FUNCTION  =============================
+ *
+ *         Name:  Pow
+ *  ->  void *
+ *  Parameters:
+ *  - size_t  arg
+ *  Description:
+ *
+ * ============================================
+ */
+e2::Int_e Pow(e2::Int_e v, e2::Int_e exp)
+{
+    double vd = (double)NUMBERVAL(v);
+    double expd = (double)NUMBERVAL(exp);
+
+    double vret = std::pow(vd, expd);
+    return VALNUMBER(vret);
+
+} /* -----  end of function Pow  ----- */
 }  // namespace e2l
 

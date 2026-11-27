@@ -55,10 +55,11 @@
 #include "E2L/E2LType.hpp"
 #include "E2LScript/ExternClazz.hpp"
 #include "E2LScript/util_inline.hpp"
+#include "FeedPack/Container.hpp"
+#include "assembler/BaseType.hpp"
 
 namespace e2q {
 
-// inline std::size_t ticket_offset = 0;
 inline std::size_t e2l_thread_num = 1;
 inline std::size_t ticket_now = 0;
 /*
@@ -181,14 +182,19 @@ void StrategyBase::runScript()
         }
     };  // -----  end lambda  -----
 
-    auto job = [this](std::size_t tk_size, size_t num, std::size_t number,
-                      std::thread::id _id) {
+    auto job = [this](std::size_t tk_size, std::size_t num,
+                      std::size_t timestamp,
+                      std::thread::id _id) -> std::size_t {
         // 每次重来，都要初始化一下 storeid 这些值
         e2l_thread_map.AutoInit(_id, num);
+        e2l_bar_ohlc.init(_id);
+        e2l_bar_ohlc.now_timestamp(_id, timestamp);
+
+        int ret = 0;
 #ifndef DEBUG
         try {
 #endif
-            this->_program.toScript(tk_size, num);
+            ret = this->_program.toScript(tk_size, num);
             e2l_thread_map.runs(_id);
 #ifndef DEBUG
         }
@@ -196,6 +202,7 @@ void StrategyBase::runScript()
             elog::bug(e.what(), " num:", num);
         }
 #endif
+        return (std::size_t)ret;
     };  // -----  end ambda  -----
 
     ThreadPool<std::size_t> pool{e2l_thread_num};
@@ -207,11 +214,9 @@ void StrategyBase::runScript()
         next_row = e2l_cnt->data_ptr->aquire();
 
         for (; e2l_count < next_row; e2l_count++) {
-            pool.emit(e2l_count);
-
             ticket_now = e2l_cnt->data_ptr->now();
+            pool.emit(e2l_count, ticket_now);
         }
-        //  运行得有点慢
 
         /**
          * 单个 tick 报价 或 以 index 报价
