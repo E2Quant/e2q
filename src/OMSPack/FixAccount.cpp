@@ -262,7 +262,7 @@ void FixAccount::onMessage(const FIX44::MassQuote& msg, const FIX::SessionID&)
             pid.getFieldIfSet(symbol);
             pid.getFieldIfSet(qeid);
 
-            cfi_code = atoll(qeid.getValue().c_str());
+            cfi_code = parse_int64(qeid.getValue().c_str());
             if (cfi_code >= 0) {
                 FixSymbolType info{symbol, DoIAction::LIST, OnlyEA::FORANLYONE};
                 FixPtr->_fix_symbols.insert({cfi_code, info});
@@ -279,29 +279,30 @@ void FixAccount::onMessage(const FIX44::MassQuote& msg, const FIX::SessionID&)
 
             num = pid.groupCount(pdate.field());
             TradeTime tt;
+            if (FixPtr->_tradetime.size() == 0) {
+                for (int idx = 1; idx <= num; idx++) {
+                    pid.getGroup(idx, pdate);
+                    pdate.getField(edate);
+                    dates = edate.getValue();
+                    for (std::size_t l = 0; l < dates.length(); l += 2) {
+                        int ll = parse_int(dates.substr(l, 2).c_str());
+                        //    elog::echo(ll);
+                        if (l == 0) {
+                            tt.open_hour = ll;
+                        }
+                        else if (l == 2) {
+                            tt.open_min = ll;
+                        }
+                        else if (l == 4) {
+                            tt.close_hour = ll;
+                        }
+                        else {
+                            tt.close_min = ll;
+                        }
+                    }
 
-            for (int m = 1; m <= num; m++) {
-                pid.getGroup(m, pdate);
-                pdate.getField(edate);
-                dates = edate.getValue();
-                for (std::size_t l = 0; l < dates.length(); l += 2) {
-                    int ll = atoi(dates.substr(l, 2).c_str());
-                    //    elog::echo(ll);
-                    if (l == 0) {
-                        tt.open_hour = ll;
-                    }
-                    else if (l == 2) {
-                        tt.open_min = ll;
-                    }
-                    else if (l == 4) {
-                        tt.close_hour = ll;
-                    }
-                    else {
-                        tt.close_min = ll;
-                    }
+                    FixPtr->_tradetime.push_back(tt);
                 }
-
-                FixPtr->_tradetime.push_back(tt);
             }
         }
     }
@@ -359,8 +360,8 @@ void FixAccount::onMessage(const FIX44::Quote& message,
     message.getFieldIfSet(funix_time);
     message.getFieldIfSet(os);
 
-    std::uint32_t cfiCode = atol(cfi_code.getValue().c_str());
-    std::uint64_t unix_time = atoll(funix_time.getValue().c_str());
+    std::uint32_t cfiCode = parse_int(cfi_code.getValue().c_str());
+    std::uint64_t unix_time = parse_int64(funix_time.getValue().c_str());
 
     std::uint16_t count_down = (std::uint16_t)os.getValue();
 
@@ -415,12 +416,18 @@ void FixAccount::onMessage(const FIX44::QuoteResponse& message,
     FixPtr->_cash.total_cash = cash;
 
     double sub_cash = 0;
+
     for (std::size_t m = 0; m < FixPtr->_cash._tsize; m++) {
+        if (FixPtr->_cash._thread_pos.count(m) == 0) {
+            elog::bug(" m:", m, " not in FixPtr->_cash._thread_pos");
+            continue;
+        }
         sub_cash = cash * FixPtr->_cash._thread_pos.at(m)._postion;
         FixPtr->_cash.add(m, sub_cash);
-
+        // std::numeric_limits<double>::epsilon()
         FixPtr->_cash.total_cash -= sub_cash;
     }
+
     FixPtr->_cash.isApplyOk = true;
 
     History();
@@ -441,12 +448,17 @@ void FixAccount::onMessage(const FIX44::QuoteResponse& message,
  */
 void FixAccount::History()
 {
+    if (FixPtr->_symbols.size() == 0) {
+        return;
+    }
     if (GlobalMainArguments.bin_dir.length() > 0 &&
         GlobalMainArguments.number_for_bin_read >= 0) {
         // 读取历史记录
 
         std::size_t cfi = FixPtr->_symbols.at(0);
-
+        if (FixPtr->_fix_symbols.count(cfi) == 0) {
+            return;
+        }
         std::string history_file = elog::format(
             "%s/%s_%ld.e2b", GlobalMainArguments.bin_dir.c_str(),
             FixPtr->_fix_symbols[cfi].symbol.c_str(), (cfi - E2QCfiStart));
@@ -632,17 +644,24 @@ void FixAccount::onMessage(const FIX44::MarketDataSnapshotFullRefresh& message,
             md.getField(qty);
             md.getField(adjpx);
 
-            data[Trading::t_time] = (SeqType)atoll(time.getString().c_str());
-            data[Trading::t_frame] = (SeqType)atoll(fact.getString().c_str());
+            data[Trading::t_time] =
+                (SeqType)parse_int64(time.getString().c_str());
+            data[Trading::t_frame] =
+                (SeqType)parse_int64(fact.getString().c_str());
 
-            data[Trading::t_side] = (SeqType)atoll(side.getString().c_str());
-            data[Trading::t_qty] = (SeqType)atoll(qty.getString().c_str());
-            data[Trading::t_price] = (SeqType)atoll(px.getString().c_str());
+            data[Trading::t_side] =
+                (SeqType)parse_int64(side.getString().c_str());
+            data[Trading::t_qty] =
+                (SeqType)parse_int64(qty.getString().c_str());
+            data[Trading::t_price] =
+                (SeqType)parse_int64(px.getString().c_str());
             data[Trading::t_adjprice] =
-                (SeqType)atoll(adjpx.getString().c_str());
+                (SeqType)parse_int64(adjpx.getString().c_str());
 
-            data[Trading::t_msg] = (SeqType)atoll(mid.getString().c_str());
-            data[Trading::t_stock] = (SeqType)atoll(symbol.getString().c_str());
+            data[Trading::t_msg] =
+                (SeqType)parse_int64(mid.getString().c_str());
+            data[Trading::t_stock] =
+                (SeqType)parse_int64(symbol.getString().c_str());
 
             _fq.handle(data);
 
@@ -697,7 +716,11 @@ void FixAccount::onMessage(const FIX44::MarketDataSnapshotFullRefresh& message,
  */
 void FixAccount::delisting(std::size_t cfiCode, std::uint64_t dtime,
                            const FIX::SessionID& sid)
+
 {
+    if (FixPtr->_fix_symbols.count(cfiCode) == 0) {
+        return;
+    }
     if (cfiCode == 0 ||
         FixPtr->_fix_symbols[cfiCode].dia != DoIAction::DELISTING) {
         return;
@@ -710,8 +733,9 @@ void FixAccount::delisting(std::size_t cfiCode, std::uint64_t dtime,
     // 在这儿就需要准备退市了
     // 在没有订单就直接退出来了
     std::size_t count = 0;
-    for (auto order : FixPtr->_OrderIds) {
-        for (auto it : order.second) {
+
+    auto fun = [&count](e2::Int_e qid, OrderInfoMap oim) {
+        for (auto it : oim) {
             if (it.second.trading == e2q::TradeStatus::PENDING ||
                 it.second.trading == e2q::TradeStatus::PARTIALLY_FILLED ||
                 it.second.trading == e2q::TradeStatus::MARKET ||
@@ -719,7 +743,11 @@ void FixAccount::delisting(std::size_t cfiCode, std::uint64_t dtime,
                 count++;
             }
         }
-    }
+        return true;
+    };  // -----  end lambda  -----
+
+    FixPtr->_OrderIds.for_each(fun);
+
     if (count == 0 && FixPtr->_fix_symbols[cfiCode].count_down > 0) {
         FixPtr->_fix_symbols[cfiCode].count_down = 0;
         elog::info("quit delisting:", cfiCode);
@@ -745,7 +773,11 @@ void FixAccount::delisting(std::size_t cfiCode, std::uint64_t dtime,
  */
 void FixAccount::ExitCode(std::size_t cfiCode)
 {
-    if (FixPtr->_fix_symbols[cfiCode].dia != DoIAction::DELISTING) {
+    if (FixPtr->_fix_symbols.count(cfiCode) == 0) {
+        return;
+    }
+
+    if (FixPtr->_fix_symbols.at(cfiCode).dia != DoIAction::DELISTING) {
         return;
     }
 
@@ -820,7 +852,7 @@ void FixAccount::onMessage(const FIX44::QuoteStatusReport& message,
     message.getFieldIfSet(split);
 
     exdi_type et;
-    et._ymd = atoll(ymd.getValue().c_str());
+    et._ymd = parse_int64(ymd.getValue().c_str());
     et._cash = cash.getValue();
 
     et._share = share.getValue();
@@ -830,7 +862,7 @@ void FixAccount::onMessage(const FIX44::QuoteStatusReport& message,
         et._split > 0 ? ((et._split * 10.0 - 1.0) + et._share) : et._share;
 
     et._extype = (ExType)etype.getValue();
-    SeqType sym = atoll(symobl.getValue().c_str());
+    SeqType sym = parse_int64(symobl.getValue().c_str());
 
     ExdiSymList.add(sym, et);
 
@@ -844,12 +876,12 @@ void FixAccount::onMessage(const FIX44::QuoteStatusReport& message,
     for (int m = 1; m <= count; m++) {
         message.getGroup(m, relateGroup);
         relateGroup.getField(pid);
-        long tick = atol(pid.getValue().c_str());
+        long tick = parse_int64(pid.getValue().c_str());
         ticks.push_back(tick);
     }
     e2::Int_e quantId = 0;
     std::string cl0id = "";
-    for (auto it : FixPtr->_OrderIds) {
+    for (auto it : FixPtr->_OrderIds.snapshot()) {
         for (auto oi : it.second) {
             if (oi.second.side == e2::Side::os_Sell ||
                 oi.second.symbol != sym) {
@@ -917,6 +949,8 @@ void FixAccount::onMessage(const FIX44::ExecutionReport& message,
     FIX::ClOrdID cl0id;
     FIX::Symbol symbol;
     FIX::OrderQty oqty;
+    // 撮合剩余的 qty
+    FIX::LastQty gap;
     FIX::RejectText rejtxt;
     FIX::OrdType ordtype;
     FIX::SecondaryOrderID soid;
@@ -946,10 +980,14 @@ void FixAccount::onMessage(const FIX44::ExecutionReport& message,
     message.getFieldIfSet(sfr);
     message.getFieldIfSet(adjpx);
     message.getFieldIfSet(coms);
+    message.getFieldIfSet(gap);
 
-    //    elog::echo("coms:",coms.getValue);
+    if (gap.getValue() > 0) {
+        elog::echo("gap:", gap.getValue());
+    }
 
-    e2::Int_e quantId = stol(fquantId.getValue().c_str());
+    e2::Int_e quantId = parse_int64(fquantId.getValue().c_str());
+
     double margin = sfr.getValue();
 
     std::string key = cl0id.getValue();
@@ -969,8 +1007,8 @@ void FixAccount::onMessage(const FIX44::ExecutionReport& message,
         return;
     }
     message.getField(ticket);
-    std::size_t tk = atoll(ticket.getValue().c_str());
-    e2::Int_e closetck = atoll(soid.getValue().c_str());
+    std::size_t tk = parse_int64(ticket.getValue().c_str());
+    e2::Int_e closetck = atol(soid.getValue().c_str());
 
     std::size_t thread_number = 0;
     if (FixPtr->_cash.cl_thread.count(key) > 0) {
@@ -987,9 +1025,9 @@ void FixAccount::onMessage(const FIX44::ExecutionReport& message,
     }
 
     std::size_t oid_m = FixPtr->_OrderIds[quantId].count(key);
-    double cumq = cumqty.getValue();
-    double leave = leaveqty.getValue();
-    long ctime = atol(tradeDate.getValue().c_str());
+    e2::Int_e cumq = cumqty.getValue();
+    e2::Int_e leave = leaveqty.getValue();
+    long ctime = parse_int64(tradeDate.getValue().c_str());
     if (oid_m != 1) {
         elog::bug("not found cl0id:", key, " quantId:", quantId, " ticket",
                   ticket);
@@ -1005,8 +1043,6 @@ void FixAccount::onMessage(const FIX44::ExecutionReport& message,
     if (margin > 0) {
         switch (ord_status) {
             case e2::OrdStatus::ost_New: {
-                FixPtr->_cash.inc(thread_number, margin);
-
                 if (FixPtr->_cash.order_cash.count(tk) == 0) {
                     TraderData_t dtt;
                     dtt.adj_price = 0;
@@ -1025,6 +1061,8 @@ void FixAccount::onMessage(const FIX44::ExecutionReport& message,
 
                 double expenditure = e2q::FixPtr->equity(price, qty);
                 e2q::FixPtr->_cash.inc_freeze(thread_number, expenditure);
+
+                FixPtr->_cash.inc(thread_number, margin);
 
                 break;
             }
@@ -1186,11 +1224,11 @@ void FixAccount::onMessage(const FIX44::OrderCancelReject& message,
         _side = e2::Side::os_Sell;
     }
 
-    quantId = atoll(aOrigClOrdID.getValue().c_str());
+    quantId = parse_int64(aOrigClOrdID.getValue().c_str());
 
     std::string key = cl0id.getValue();
 
-    e2::Int_e tk = atoll(ticket.getValue().c_str());
+    e2::Int_e tk = parse_int64(ticket.getValue().c_str());
     std::size_t thread_number = 0;
     if (FixPtr->_cash.cl_thread.count(key) > 0) {
         thread_number = FixPtr->_cash.cl_thread.at(key);
@@ -1224,7 +1262,7 @@ void FixAccount::onMessage(const FIX44::OrderCancelReject& message,
         // risk < 0;
         elog::bug("quantid:", quantId, " ticket == 0: ", tk,
                   " limit cash:", rejtext.getValue());
-        FixPtr->_cash._price_gap = atoll(rejtext.getValue().c_str());
+        FixPtr->_cash._price_gap = parse_int64(rejtext.getValue().c_str());
     }
     else {
         FixPtr->_cash._price_gap = 0;
@@ -1256,6 +1294,8 @@ void FixAccount::onMessage(const FIX44::BidResponse& message,
     int counts = message.groupCount(nbc.field());
     std::string custem;
     size_t sz = 0;
+    CustomMessage cmsg;
+
     for (int m = 1; m <= counts; m++) {
         message.getGroup(m, nbc);
         if (nbc.isEmpty()) {
@@ -1272,7 +1312,7 @@ void FixAccount::onMessage(const FIX44::BidResponse& message,
             elog::bug("sz:", sz, " base64 len:", custem.size());
             continue;
         }
-        PushGCM(ptr, sz);
+        PushGCM(ptr, cmsg, sz);
     }
 } /* -----  end of function FixAccount::onMessage  ----- */
 
@@ -1328,8 +1368,14 @@ std::size_t FixAccount::NewOrderSingle(Int_e id, Int_e side, Int_e qty,
 
     FIX::TradeDate tradeDate;
     tradeDate.setValue(std::to_string(order_time));
+    std::string symbol = "";
+    if (FixPtr->_fix_symbols.count(id) == 1) {
+        symbol = e2q::FixPtr->_fix_symbols.at(id).symbol;
+    }
+    else {
+        elog::bug("fix symbole not found id:", id);
+    }
 
-    std::string symbol = e2q::FixPtr->_fix_symbols.at(id).symbol;
     newOrderSingle.set(FIX::HandlInst('3'));
     /**
      * 下次优化为 int 值
@@ -1674,7 +1720,7 @@ void FixAccount::quit(const FIX::SessionID& sid)
     QuoteStatusReport(0);
     UpdateQuantProfit();
 
-    for (auto it : FixPtr->_fix_symbols) {
+    for (auto it : FixPtr->_fix_symbols.snapshot()) {
         std::size_t cfiCode = it.first;
         ExitCode(cfiCode);
     }
@@ -1698,8 +1744,10 @@ void FixAccount::RejectOrCancelNewOrder(e2::Int_e quantId, std::string key,
                                         std::size_t ticket, e2::Int_e closetck,
                                         std::size_t thread_number, bool rc)
 {
-    if (key.length() == 0 || FixPtr->_OrderIds[quantId].count(key) == 0) {
+    if (key.length() == 0 || FixPtr->_OrderIds.count(quantId) == 0 ||
+        FixPtr->_OrderIds[quantId].count(key) == 0) {
         elog::bug("quantId:", quantId, " ticket:", ticket);
+        return;
     }
     else {
         TradeStatus tstat = TradeStatus::CANCEL;
@@ -1711,6 +1759,10 @@ void FixAccount::RejectOrCancelNewOrder(e2::Int_e quantId, std::string key,
     // 平仓直接退出就可以了
     // OrderClose 的时候，设置状态为 closeing 了，现在需要转回来
     if (closetck > 0) {
+        if (FixPtr->_OrderTicket.count(closetck) == 0) {
+            elog::bug("close: ", closetck, " not found!");
+            return;
+        }
         std::string bkey = FixPtr->_OrderTicket[closetck];
         if (FixPtr->_OrderIds[quantId].count(bkey) == 0) {
             elog::bug("key is error:", bkey, " quantId:", quantId);
@@ -1807,19 +1859,21 @@ void FixAccount::UpdateQuantProfit()
 
     e2q::Pgsql* gsql = e2q::GlobalDBPtr->ptr(idx);
     if (gsql != nullptr) {
-        for (auto it : FixPtr->_quantId) {
-            // 多模型，多仓位的情况
+        auto fun = [&total_cash, &size_qid, &gsql](
+                       std::thread::id tid,
+                       std::pair<e2::Int_e, std::size_t>
+                           psecond) {  // 多模型，多仓位的情况
             total_cash = 0;
             for (auto oc : FixPtr->_cash.order_cash) {
-                if (oc.second.thread_number == it.second.second) {
+                if (oc.second.thread_number == psecond.second) {
                     total_cash += oc.second.margin;
                     break;
                 }
             }
             if (FixPtr->_cash._tsize > 0 &&
-                FixPtr->_cash._thread_pos.count(it.second.second) > 0) {
+                FixPtr->_cash._thread_pos.count(psecond.second) > 0) {
                 total_cash +=
-                    FixPtr->_cash._thread_pos.at(it.second.second)._total_cash;
+                    FixPtr->_cash._thread_pos.at(psecond.second)._total_cash;
             }
 
             if (FixPtr->_cash._tsize == 0 && size_qid == 1) {
@@ -1828,10 +1882,14 @@ void FixAccount::UpdateQuantProfit()
             }
             gsql->update_table("analse");
             gsql->update_field("profit", total_cash, 3);
-            gsql->update_condition("quantid", it.second.first);
+            gsql->update_condition("quantid", psecond.first);
 
             UpdateCommit(gsql);
-        }
+
+            return true;
+
+        };  // -----  end lambda  -----
+        FixPtr->_quantId.for_each(fun);
     }
     e2q::GlobalDBPtr->release(idx);
 } /* -----  end of function FixAccount::UpdateQuantProfit  ----- */

@@ -232,7 +232,7 @@ int ScriptThread::toScript(double argc, double argv)
  */
 size_t ScriptThread::MemSize()
 {
-    const std::vector<ScriptList_t> sl = _context.ScriptList();
+    const std::vector<ScriptList_t>& sl = _context.ScriptList();
     std::size_t num = 0;
     for (ScriptList_t st : sl) {
         if (st.nt == e2::NodeType::_methodcall && st.name == "fetch") {

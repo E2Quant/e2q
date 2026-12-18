@@ -194,6 +194,10 @@ void ThreadPosition(e2::Int_e tid, e2::Int_e position)
             thread_post._postion, e2q::FixPtr->_cash.all_postion, free_postion);
         llog::bug(cond);
     }
+    if (e2q::FixPtr->_cash._thread_pos.count(num) == 1) {
+        llog::bug("thread pos has num:", num);
+    }
+    // 这儿可能得要优化一下锁
     // llog::info("number:", num, " post:", thread_post._postion);
     e2q::FixPtr->_cash.all_postion -= thread_post._postion;
     e2q::FixPtr->_cash._thread_pos.insert({num, thread_post});

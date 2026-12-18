@@ -188,13 +188,14 @@ typedef struct __Coordinate Coordinate;
         } while (0);                                                      \
     })
 
-#define ATOMICEQ(s, ptr)                                          \
-    ({                                                            \
-        bool __ret = false;                                       \
-        do {                                                      \
-            __ret = (*s == ptr->load(std::memory_order_acquire)); \
-        } while (0);                                              \
-        __ret;                                                    \
+#define ATOMICEQ(s, ptr)                                    \
+    ({                                                      \
+        bool __ret = false;                                 \
+        do {                                                \
+            __ret = (s->load(std::memory_order_acquire) ==  \
+                     ptr->load(std::memory_order_acquire)); \
+        } while (0);                                        \
+        __ret;                                              \
     })
 
 #define ATOMICEQPTR(ptr0, ptr1)                                \
@@ -280,7 +281,7 @@ public:
         _writingIndex = std::make_shared<std::atomic_size_t>(0);
         _tailIndex = std::make_shared<std::atomic_size_t>(0);
 
-        _writedIndex = std::make_shared<size_t>(0);
+        _writedIndex = std::make_shared<std::atomic_size_t>(0);
         _writedTotal = 0;
     }; /* constructor */
     // SilkPermit() = default; /* constructor */
@@ -782,7 +783,7 @@ public:
         }
 
         size_t now = hash_row();
-        size_t writed = *_writedIndex;
+        size_t writed = _writedIndex->load(std::memory_order_acquire);
         size_t realRow =
             (writed < row ? (_mulberry.row - row + writed) % _mulberry.row
                           : writed - row);
@@ -834,7 +835,7 @@ public:
         }
 
         size_t now = hash_row();
-        size_t writed = *_writedIndex;
+        size_t writed = _writedIndex->load(std::memory_order_acquire);
         size_t realRow =
             (writed < row ? (_mulberry.row - row + writed) % _mulberry.row
                           : writed - row);
@@ -891,7 +892,7 @@ public:
             return nullptr;
         }
         size_t now = hash_row();
-        size_t top = *_writedIndex;
+        size_t top = _writedIndex->load(std::memory_order_acquire);
         size_t realRow =
             (top < row ? (_mulberry.row - row + top) % _mulberry.row
                        : top - row);
@@ -982,7 +983,8 @@ public:
             return -1;
         }
         if (ATOMICEQ(_writedIndex, _writingIndex) == true) {
-            elog::bug("atomiceq-> writedIndex:", *_writedIndex,
+            elog::bug("atomiceq-> writedIndex:",
+                      _writedIndex->load(std::memory_order_acquire),
                       " writingIndex:",
                       _writingIndex->load(std::memory_order_acquire),
                       " tail:", _tailIndex->load(std::memory_order_acquire));
@@ -1014,7 +1016,7 @@ public:
     size_t const hash_row() const
     {
         size_t tail = ATOMICSIZT_T(_tailIndex);
-        size_t writed = *_writedIndex;
+        size_t writed = _writedIndex->load(std::memory_order_acquire);
         size_t now =
             writed < tail ? (_mulberry.row - tail + writed) : (writed - tail);
 
@@ -1178,7 +1180,7 @@ protected:
     /**
      * 已经写入的 index
      */
-    std::shared_ptr<size_t> _writedIndex = nullptr;
+    std::shared_ptr<std::atomic_size_t> _writedIndex = nullptr;
     // std::size_t _writedIndex = 0;
     /**
      * 写入总数

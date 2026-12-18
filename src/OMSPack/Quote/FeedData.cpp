@@ -122,7 +122,6 @@ void FeedData::ctrl(fix_call_func_type fix_call)
 
         if (fix_call != nullptr && sym_id > 0) {
             // 计算 复权的
-
             call_type ct;
             ct[CallArgType::_price] = data[e2q::Trading::t_price];
             ct[CallArgType::_now] = data[e2q::Trading::t_time];
@@ -136,6 +135,7 @@ void FeedData::ctrl(fix_call_func_type fix_call)
                 data[Trading::t_adjprice] = ret;
             }
         }
+
         this->_master->data_ptr->deposit(data);
     };  // -----  end lambda  -----
 

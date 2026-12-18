@@ -45,7 +45,7 @@
 #ifndef UTIL_INC
 #define UTIL_INC
 
-#include <cstdint>
+#include <exception>
 #include <fstream>
 #include <tuple>
 #include <utility>
@@ -198,7 +198,7 @@ struct __main_arguments {
     ssize_t do_daemonize = 0;        // process deamon
     std::string bin_dir = "";        // e2b log dir
     int number_for_bin_read = 0;     // is e2b log reading
-    bool is_suspend = false;
+    std::atomic<bool> is_suspend = false;
     bool ea_or_oms = false;  //
     std::ofstream log_io;
     std::string bitcode_func_name = "";  // it is bitcode name
@@ -208,6 +208,72 @@ struct __main_arguments {
 typedef struct __main_arguments main_arguments;
 
 inline main_arguments GlobalMainArguments;
+
+#define parse_int64(v)                                     \
+    ({                                                     \
+        e2::Int_e __ret = 0;                               \
+        do {                                               \
+            if (v != nullptr) {                            \
+                try {                                      \
+                    __ret = std::stoll(v);                 \
+                }                                          \
+                catch (const std::invalid_argument& e) {   \
+                    elog::bug(e.what(), " invalid");       \
+                }                                          \
+                catch (const std::out_of_range& e) {       \
+                    elog::bug(e.what(), " out of range");  \
+                    elog::bug(elog::format("valu:%s", v)); \
+                }                                          \
+                catch (const std::exception& e) {          \
+                    elog::bug(e.what(), " exception");     \
+                }                                          \
+            }                                              \
+        } while (0);                                       \
+        __ret;                                             \
+    })
+
+#define parse_int(v)                                     \
+    ({                                                   \
+        int __ret = 0;                                   \
+        do {                                             \
+            if (v != nullptr) {                          \
+                try {                                    \
+                    __ret = std::stoi(v);                \
+                }                                        \
+                catch (const std::invalid_argument& e) { \
+                    llog::bug(e.what());                 \
+                }                                        \
+                catch (const std::out_of_range& e) {     \
+                    llog::bug(e.what());                 \
+                }                                        \
+                catch (const std::exception& e) {        \
+                    llog::bug(e.what());                 \
+                }                                        \
+            }                                            \
+        } while (0);                                     \
+        __ret;                                           \
+    })
+
+//
+//
+#define SafeFileCheck(path, perm)                                             \
+    ({                                                                        \
+        int __fd = -1;                                                        \
+        do {                                                                  \
+            __fd = open(path,                                                 \
+                        O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY | O_CLOEXEC, \
+                        perm);                                                \
+            if (__fd == -1) {                                                 \
+                if (errno == EEXIST) {                                        \
+                    elog::bug("file is exist");                               \
+                }                                                             \
+                if (errno == ELOOP) {                                         \
+                    elog::bug("file is link");                                \
+                }                                                             \
+            }                                                                 \
+        } while (0);                                                          \
+        __fd;                                                                 \
+    })
 
 }  // namespace e2q
 #endif /* ----- #ifndef UTIL_INC  ----- */

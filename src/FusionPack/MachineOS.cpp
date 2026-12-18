@@ -52,6 +52,7 @@
 
 #include "E2LScript/ExternClazz.hpp"
 #include "Toolkit/GlobalConfig.hpp"
+#include "Toolkit/Util.hpp"
 #include "Toolkit/eLog.hpp"
 #include "quickfix/SessionID.h"
 #include "quickfix/SessionSettings.h"
@@ -310,7 +311,7 @@ FIX::SessionSettings MachineOS::EaSetting(bool offset)
     if (r && pg->tuple_size() > 0) {
         pg->OneHead(&field, &val);
         if (val != nullptr) {
-            e2q::FixPtr->_QuantVerId = stoi(val);
+            e2q::FixPtr->_QuantVerId = parse_int64(val);
         }
     }
     else {
@@ -320,7 +321,7 @@ FIX::SessionSettings MachineOS::EaSetting(bool offset)
     sql = elog::format(
         "SELECT sessionid FROM account WHERE verid = %d AND sessionid in "
         "(SELECT id FROM fixsession WHERE login=0)  ORDER BY id DESC "
-        "OFFSET %ld LIMIT 1;",
+        "OFFSET %zu LIMIT 1;",
         FixPtr->_QuantVerId, _node);
 
     r = SelectSQL(pg, sql);
@@ -328,7 +329,7 @@ FIX::SessionSettings MachineOS::EaSetting(bool offset)
     if (r && pg->tuple_size() > 0) {
         pg->OneHead(&field, &val);
         if (val != nullptr) {
-            sessionid = stoi(val);
+            sessionid = parse_int64(val);
         }
     }
 
@@ -365,9 +366,9 @@ FIX::SessionSettings MachineOS::EaSetting(bool offset)
     dict_session.setBool("SendResetSeqNumFlag", true);
     // int idx = 0;
     int col = 0;
-    std::string begin;
-    std::string seder;
-    std::string target;
+    std::string begin = "";
+    std::string seder = "";
+    std::string target = "";
     if (r) {
         for (pg->begin(); pg->end(); pg->next()) {
             int m = pg->PGResult(&field, &val);
@@ -380,7 +381,7 @@ FIX::SessionSettings MachineOS::EaSetting(bool offset)
                 // idx++;
                 col = 0;
             }
-            if (field != nullptr) {
+            if (field != nullptr && val != nullptr) {
                 if (col == 0) {
                     begin = std::string(val);
                 }

@@ -81,7 +81,6 @@
 
 #include <fcntl.h>
 #include <sched.h>
-#include <signal.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -104,9 +103,9 @@ public:
     /* =============  ACCESSORS     =================== */
 
     /* =============  MUTATORS      =================== */
-    int init(const char *pname);
-    void save_pid(const pid_t, const char *pfile);
-    void rm_pid(const char *pfile);
+    int init(const char* pname);
+    void save_pid(const pid_t);
+    void rm_pid();
 
     void sig();
     /* =============  OPERATORS     =================== */

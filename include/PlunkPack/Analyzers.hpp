@@ -140,11 +140,8 @@ struct AnalyBeam : public FuncBeamClass<FuncSignal> {
                         oinfo.symbol = -1;
 
                         if (filled && (FixPtr->_OrderIds.size() > 0)) {
-                            for (auto it = FixPtr->_OrderIds.begin();
-                                 it != FixPtr->_OrderIds.end(); ++it) {
-                                // elog::bug(it->first, " , ",
-                                // it->second.symbol);
-                                quantId = it->first;
+                            for (auto it : FixPtr->_OrderIds.snapshot()) {
+                                quantId = it.first;
                                 for (auto k =
                                          FixPtr->_OrderIds[quantId].begin();
                                      k != FixPtr->_OrderIds[quantId].end();
@@ -171,8 +168,8 @@ struct AnalyBeam : public FuncBeamClass<FuncSignal> {
 
                             if (ret == -1) {
                                 elog::bug(ptr->data_ptr->name(),
-                                         " row error:", row, " total:", rows,
-                                         "start:", start, " end:", end);
+                                          " row error:", row, " total:", rows,
+                                          "start:", start, " end:", end);
 
                                 continue;
                             }

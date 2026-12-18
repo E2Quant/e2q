@@ -42,6 +42,9 @@
  */
 #include "Toolkit/UtilTime.hpp"
 
+#include <stdio.h>
+#include <time.h>
+
 #include <chrono>
 #include <cstddef>
 #include <ctime>
@@ -116,7 +119,8 @@ std::string UtilTime::stamptostr(size_t now, const char* fmt)
         now /= DEF_NSEC;
     }
     std::time_t tmp = now;
-    std::tm* t = std::localtime(&tmp);
+    struct tm local_tm;
+    std::tm* t = localtime_r(&tmp, &local_tm);
 
     std::stringstream day;
     day << std::put_time(t, fmt);
@@ -174,10 +178,11 @@ std::string UtilTime::millitostr(_millisecond now, const char* fmt, bool ext)
     if (now < DEF_MIN_SECOND) {
         std::cerr << "now is not millisecond:" << now << std::endl;
     }
+    struct tm local_tm;
     std::time_t tmp = now / DEF_NSEC;
     int mill = now % DEF_NSEC;
 
-    std::tm* t = std::localtime(&tmp);
+    std::tm* t = localtime_r(&tmp, &local_tm);
 
     std::stringstream day;
     if (ext) {
@@ -343,12 +348,13 @@ int UtilTime::time_offset()
 int UtilTime::deltam()
 {
     time_t t = std::time(NULL);
-    struct tm* loc = std::localtime(&t);
+    struct tm local_tm, utc_tm;
+    struct tm* loc = localtime_r(&t, &local_tm);
     /* save values because they could be erased by the call to gmtime */
     int loc_min = loc->tm_min;
     int loc_hour = loc->tm_hour;
     int loc_day = loc->tm_mday;
-    struct tm* utc = gmtime(&t);
+    struct tm* utc = gmtime_r(&t, &utc_tm);
     int delta = loc_min - utc->tm_min;
     int deltaj = loc_day - utc->tm_mday;
     delta += (loc_hour - utc->tm_hour) * 60;
@@ -403,12 +409,12 @@ time_t UtilTime::daytm(std::string& day, std::string& fmt)
 time_t UtilTime::first_of_the_week(time_t t, bool gmt)
 {
     tm* timeinfo;
-
+    struct tm utc_tm, local_tm;
     if (gmt) {
-        timeinfo = gmtime(&t);
+        timeinfo = gmtime_r(&t, &utc_tm);
     }
     else {
-        timeinfo = std::localtime(&t);
+        timeinfo = localtime_r(&t, &local_tm);
     }
     int wday = timeinfo->tm_wday;
     int hour = timeinfo->tm_hour;

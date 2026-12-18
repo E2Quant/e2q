@@ -181,7 +181,7 @@ void Analse(e2::Int_e id, const char* name)
     }
     ana.name = std::string(name);
     ana.etime = 0;
-    ana.init = e2q::ticket_now;
+    ana.init = e2q::ticket_now.load(std::memory_order_acquire);
     e2q::e2_analse.update(_id, ana);
 
 } /* -----  end of function Analse  ----- */

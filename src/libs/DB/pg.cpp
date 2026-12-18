@@ -43,10 +43,12 @@
 
 #include "libs/DB/pg.hpp"
 
+#include <cstddef>
 #include <cstdio>
 #include <string>
 
 #include "Toolkit/Colors.hpp"
+#include "Toolkit/Util.hpp"
 #include "Toolkit/eLog.hpp"
 namespace e2q {
 
@@ -168,6 +170,7 @@ int Pgsql::PGResult(char** field, char** val)
         elog::echo("res is null");
         return ret;
     }
+    // if (_end < 0 || _end >= PQntuples(_res)) return ret;
 
     *field = PQfname(_res, _end);
     *val = PQgetvalue(_res, _begin, _end);
@@ -361,7 +364,10 @@ bool Pgsql::exec(std::string sql, const char* file, long lineNumber)
     }
 
     _res = PQexec(_conn, sql.c_str());
-
+    if (_res == nullptr) {
+        elog::bug("exec res is nullptr");
+        return false;
+    }
     ExecStatusType est = PQresultStatus(_res);
 
     switch (est) {
@@ -372,9 +378,11 @@ bool Pgsql::exec(std::string sql, const char* file, long lineNumber)
         case PGRES_COMMAND_OK: {
             // update delete  insert
             // int cmds = PQcmdTuples(_res);
-
-            _command_count = std::stoi(PQcmdTuples(_res));
-            ret = true;
+            const char* r = PQcmdTuples(_res);
+            if (r != NULL) {
+                _command_count = parse_int64(r);
+                ret = true;
+            }
             break;
         }
         case PGRES_TUPLES_OK:

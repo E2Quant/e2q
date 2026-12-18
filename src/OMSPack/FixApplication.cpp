@@ -44,6 +44,7 @@
 
 #include <unistd.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdlib>
 #include <string>
@@ -59,6 +60,7 @@
 #include "OMSPack/SessionGlobal.hpp"
 #include "Toolkit/GlobalConfig.hpp"
 #include "Toolkit/Norm.hpp"
+#include "Toolkit/Util.hpp"
 #include "Toolkit/UtilTime.hpp"
 #include "Toolkit/eLog.hpp"
 #include "assembler/BaseType.hpp"
@@ -295,7 +297,7 @@ void FixApplication::onMessage(const FIX44::QuoteRequest& message,
         FIX::Symbol symbol;
         if (relateGroup.isSetField(symbol)) {
             relateGroup.getField(symbol);
-            sym_id = atol(symbol.getString().c_str());
+            sym_id = parse_int(symbol.getString().c_str());
             symbols.push_back(sym_id);
         }
         FIX::CashOrderQty coq;
@@ -314,12 +316,22 @@ void FixApplication::onMessage(const FIX44::QuoteRequest& message,
     }
 
     bool onlyone = false;
-    for (auto it : FinFabr->_fix_symbols) {
-        if (it.second.only_ea == OnlyEA::FORANLYONE) {
+
+    auto fun = [&onlyone](int cficode, FixSymbolType fst) {
+        if (fst.only_ea == OnlyEA::FORANLYONE) {
             onlyone = true;
-            break;
+            return false;
         }
-    }
+        return true;
+    };  // -----  end lambda  -----
+    FinFabr->_fix_symbols.for_each(fun);
+
+    // for (auto it : FinFabr->_fix_symbols) {
+    //     if (it.second.only_ea == OnlyEA::FORANLYONE) {
+    //         onlyone = true;
+    //         break;
+    //     }
+    // }
 
     if (onlyone == false) {
         // 1. 在收到新的上市股票 前 登录的
@@ -610,9 +622,11 @@ bool FixApplication::processOrder(OrderItem* order)
 void FixApplication::matcher(std::string symbol, e2::Int_e now, e2::Int_e price,
                              e2::Int_e adjprice)
 {
-    std::vector<OrderLots> ret =
-        GlobalMatcher->matcher(symbol, now, price, adjprice);
-
+    std::vector<OrderLots> ret;
+    int i = GlobalMatcher->matcher(ret, symbol, now, price, adjprice);
+    if (i == -1) {
+        return;
+    }
     for (auto lot : ret) {
         if (lot.isCancel) {
             cancelOrder(lot);
@@ -698,17 +712,16 @@ void FixApplication::rejectOrder(const FIX::SessionID& sid,
         Pgsql* gsql = GlobalDBPtr->ptr(idx);
         if (gsql != nullptr) {
             int cfi = 0;
-            for (auto it : FinFabr->_fix_symbols) {
-                if (it.first == 0) {
-                    continue;
+            auto fun = [&cfi, &symbol](int cficode, FixSymbolType fst) {
+                if (cficode == 0) {
+                    return true;
                 }
-                // 这儿以后优化吧
-                if (it.second.symbol == symbol.getValue()) {
-                    if (it.first > cfi) {
-                        cfi = it.first;
-                    }
+                if ((fst.symbol == symbol.getValue()) && (cficode > cfi)) {
+                    cfi = cficode;
                 }
-            }
+                return true;
+            };  // -----  end lambda  -----
+            FinFabr->_fix_symbols.for_each(fun);
 
             std::string cfi_str = elog::format(
                 "(SELECT id FROM stockinfo WHERE symbol=%d ORDER BY id DESC "
@@ -719,8 +732,10 @@ void FixApplication::rejectOrder(const FIX::SessionID& sid,
             gsql->insert_field("symbol", cfi_str);
             gsql->insert_field("ticket", ticket);
             gsql->insert_field("stat", int(stat));
-            gsql->insert_field("ctime", ticket_now);
-            gsql->insert_field("otime", ticket_now);
+            gsql->insert_field("ctime",
+                               ticket_now.load(std::memory_order_acquire));
+            gsql->insert_field("otime",
+                               ticket_now.load(std::memory_order_acquire));
 
             gsql->insert_field("side", int(_side));
             gsql->insert_field("quantid", quantId);
@@ -800,13 +815,23 @@ void FixApplication::FeedDataHandle()
         }
 
         std::string sym = "";
-        //&& it.second.dia == DoIAction::LIST
-        for (auto it : FinFabr->_fix_symbols) {
-            if (it.first == cfi) {
-                sym = it.second.symbol;
-                break;
+
+        auto fun = [&sym, &cfi](int cficode, FixSymbolType fst) {
+            if (cfi == cficode) {
+                sym = fst.symbol;
+                return false;
             }
-        }
+            return true;
+        };  // -----  end lambda  -----
+        FinFabr->_fix_symbols.for_each(fun);
+
+        //&& it.second.dia == DoIAction::LIST
+        // for (auto it : FinFabr->_fix_symbols) {
+        //     if (it.first == cfi) {
+        //         sym = it.second.symbol;
+        //         break;
+        //     }
+        // }
 
         if (GlobalMatcher->OrdTypePending()) {
             GlobalMatcher->TopLevelPrice(sym, price);
@@ -814,14 +839,14 @@ void FixApplication::FeedDataHandle()
 
         if (this->_program != nullptr) {
             //  先这样吧，以后再优化
-            if (ticket_now == 0) {
+            if (ticket_now.load(std::memory_order_acquire) == 0) {
                 global_id_class[0] = this_thread::get_id();
 
 #ifndef KAFKALOG
                 log.init(global_id_class[0]);
 #endif
             }
-            ticket_now = now;
+            ticket_now.store(now, std::memory_order_release);  // = now;
             adj_ret = price;
 
             if (FinFabr->_enable_exrd == e2::Bool::B_TRUE) {
@@ -855,9 +880,15 @@ void FixApplication::FeedDataHandle()
 
     _is_logout = false;
 
-    for (auto session : SessionSymList) {
-        QuoteCancel(session.first);
-    }
+    auto fun = [this](FIX::SessionID sid, std::vector<std::size_t> vs) {
+        this->QuoteCancel(sid);
+        return true;
+    };  // -----  end lambda  -----
+    SessionSymList.for_each(fun);
+
+    // for (auto session : SessionSymList) {
+    //     QuoteCancel(session.first);
+    // }
 
     GlobalMatcher->exist();
 
@@ -1004,7 +1035,7 @@ void FixApplication::lob(const FIX::SessionID& sid, const FIX::Symbol& symbol,
     SeqType ticket = 0;
     SeqType ticket_close = 0;
     double margin = 0;
-    e2::Int_e qid = std::stoll(quantId.getValue().c_str());
+    e2::Int_e qid = parse_int64(quantId.getValue().c_str());
 
     e2::Int_e sym = 0;
 
@@ -1013,23 +1044,34 @@ void FixApplication::lob(const FIX::SessionID& sid, const FIX::Symbol& symbol,
      *
      *  && syms.second.dia == DoIAction::LIST
      */
-    for (auto syms : FinFabr->_fix_symbols) {
-        if (syms.second.symbol == symbol.getValue()) {
-            sym = syms.first;
+
+    auto fun = [&sym, &symbol](int cficode, FixSymbolType fst) {
+        if (fst.symbol == symbol.getValue()) {
+            sym = cficode;
+            return false;
         }
-    }
+        return true;
+    };  // -----  end lambda  -----
+    FinFabr->_fix_symbols.for_each(fun);
+
+    // for (const auto& syms : FinFabr->_fix_symbols) {
+    //     if (syms.second.symbol == symbol.getValue()) {
+    //         sym = syms.first;
+    //     }
+    // }
     if (FinFabr->_stock.count(sym) == 0) {
-        UtilTime ut;
-        std::string day = ut.toDate(atol(tradeDate.getValue().c_str()) / 1000);
-        elog::bug("bug stock:", sym, " side:", oside,
-                  " ticket:", oid.getValue(), " date:", day);
+        // UtilTime ut;
+        // std::string day =
+        //     ut.toDate(parse_int(tradeDate.getValue().c_str()) / 1000);
+        // elog::bug("bug stock:", sym, " side:", oside,
+        //           " ticket:", oid.getValue(), " date:", day);
         if (price.getLength() > 0) order_price = price.getValue();
+        llog::echo("ticket here:", sym, " size:", FinFabr->_stock.size());
         rejectOrder(sid, clOrdID, symbol, side, "symbol not exist", ticket, qid,
                     order_qty, order_price, RejectType::symbol_not_exist);
         return;
     }
     SeqType ctime = FinFabr->_stock.at(sym)[Trading::t_time];
-    long otime = atol(tradeDate.getValue().c_str());
 
     // long or short order
     if (ordType == FIX::OrdType_LIMIT || ordType == FIX::OrdType_MARKET) {
@@ -1053,7 +1095,7 @@ void FixApplication::lob(const FIX::SessionID& sid, const FIX::Symbol& symbol,
 
         // close ticket
         if (oid.getLength() > 0) {
-            ticket_close = std::stol(oid.getValue());
+            ticket_close = parse_int64(oid.getValue().c_str());
         }
         /**
          * 1. check price , side , symobl, qty
@@ -1095,10 +1137,10 @@ void FixApplication::lob(const FIX::SessionID& sid, const FIX::Symbol& symbol,
      * 3.limit order book
      */
     ticket = GlobalMatcher->sequence(sid, oside);
-
     try {
         /* if (timeInForce != FIX::TimeInForce_DAY) */
         /*     throw std::logic_error("Unsupported TIF, use Day"); */
+        std::size_t otime = parse_int64(tradeDate.getValue().c_str());
 
         bool ret = false;
         OrderItem* order =
@@ -1110,8 +1152,7 @@ void FixApplication::lob(const FIX::SessionID& sid, const FIX::Symbol& symbol,
             // 开仓的时候才会设置,平仓就得全部 平掉
             margin = GlobalMatcher->CheckMargin(sid, order_price, order_qty);
 
-            if (margin > 0 &&
-                FinFabr->_tif == e2::TimeInForce::tif_immediate_or_cancel) {
+            if (margin > 0) {
                 order->hasMargin(margin);
             }
         }
@@ -1126,8 +1167,10 @@ void FixApplication::lob(const FIX::SessionID& sid, const FIX::Symbol& symbol,
             cancelOrder(order->Lots());
         }
         if (ret == false) {
-            GlobalMatcher->freeMargin(sid, ticket, margin);
+            RELEASE(order);
 
+            GlobalMatcher->freeMargin(sid, ticket, margin);
+            elog::echo("reject :", ticket);
             rejectOrder(sid, clOrdID, symbol, side, "",
                         (ticket_close > 0 ? ticket_close : ticket), qid,
                         order_qty, order_price,
@@ -1135,6 +1178,7 @@ void FixApplication::lob(const FIX::SessionID& sid, const FIX::Symbol& symbol,
         }
     }
     catch (std::exception& e) {
+        elog::bug("error:", e.what());
         rejectOrder(sid, clOrdID, symbol, side,
                     "rejectOrder execption:" + std::string(e.what()),
                     (ticket_close > 0 ? ticket_close : ticket), qid, order_qty,

@@ -47,6 +47,7 @@
 
 #include <map>
 #include <memory>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 
@@ -65,7 +66,7 @@
 
 namespace e2q {
 // _fix_symbol id
-inline std::map<FIX::SessionID, std::vector<std::size_t>> SessionSymList;
+inline SharedMap<FIX::SessionID, std::vector<std::size_t>> SessionSymList;
 
 /**
  * symbol,_PreTime, _PreNow, _PrePrice,_PreAdjPrice
@@ -79,27 +80,31 @@ struct __mpType {
 typedef struct __mpType mpType;
 
 struct __MarketPrice {
-    bool checkSymbol(std::string sym) { return _data.count(sym) == 1; }
+    bool checkSymbol(std::string& sym) { return _data.count(sym) == 1; }
     void init(std::string sym)
     {
-        BasicLock _lock(_EMute);
+        BasicShareUnlock _lock(_EMute);
         mpType data;
         if (_data.count(sym) == 0) {
             _data.insert({sym, data});
         }
     }
-    mpType get(std::string sym) { return _data.at(sym); }
-    void set(std::string sym, mpType data)
+    const mpType& get(std::string& sym)
     {
-        BasicLock _lock(_EMute);
+        BasicShareLock _lock(_EMute);
+        return _data.at(sym);
+    }
+    void set(std::string& sym, mpType data)
+    {
+        BasicShareUnlock _lock(_EMute);
 
         _data[sym] = data;
     }
 
 private:
     std::map<std::string, mpType> _data;
-    using EMute = BasicLock::mutex_type;
-    mutable EMute _EMute;
+
+    mutable ShareMute _EMute;
 
 }; /* ----------  end of struct __MarketPrice  ---------- */
 

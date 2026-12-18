@@ -60,6 +60,7 @@
 #include "Toolkit/GlobalConfig.hpp"
 #include "Toolkit/Norm.hpp"
 #include "Toolkit/Util.hpp"
+#include "Toolkit/UtilTime.hpp"
 #include "Toolkit/eLog.hpp"
 #include "assembler/CodeGenContext.hpp"
 #include "ast/ParserCtx.hpp"
@@ -147,16 +148,20 @@ void only_run(const char* f, const std::vector<std::string>& search_dir,
  */
 void check_log_dir()
 {
-    struct stat info;
+    // struct stat info;
     const char* optarg = e2q::GlobalMainArguments.log_dir.c_str();
-    if (stat(optarg, &info) != 0) {
-        mkdir(optarg, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH);
+    bool ret = std::filesystem::create_directory(optarg);
+    if (ret == false) {
+        elog::bug("create dir error:", e2q::GlobalMainArguments.log_dir);
     }
-    else if (info.st_mode & S_IFDIR) {
-    }
-    else {
-        mkdir(optarg, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH);
-    }
+    // if (stat(optarg, &info) != 0) {
+    //     mkdir(optarg, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH);
+    // }
+    // else if (info.st_mode & S_IFDIR) {
+    // }
+    // else {
+    //     mkdir(optarg, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH);
+    // }
 } /* -----  end of function check_log_dir  ----- */
 
 /*
@@ -172,10 +177,15 @@ void check_log_dir()
  */
 int e2q_action(int argc, char* argv[])
 {
+    struct ChildInfo {
+        pid_t pid;
+        int wfd;
+    };  // 父进程持有的写端
+    std::vector<ChildInfo> children;
     pid_t pid;
     int fd[2];
     char buffer[2];
-    pipe(fd);
+
     bool graph = false;
     char* b = nullptr;
     char* e = nullptr;
@@ -196,10 +206,10 @@ int e2q_action(int argc, char* argv[])
     std::vector<std::string> eas_el;
     std::string oms_el;
     rlimit rlim;
-    int h;
+    int opt;
 
     e2q::DProcess process;
-    char pid_file[] = "/tmp/e2q_%ld.pid";
+
     std::string help =
         "%s -e script.e2 \n \
         Usage: \n \
@@ -230,8 +240,8 @@ int e2q_action(int argc, char* argv[])
     e2q::process_debug = false;
 
     //./e2q -e node.e2 -e node2.e2 -e node3.e2
-    while ((h = getopt(argc, argv, "hdlve:s:p:r:a:o:f:i:b:n:w:u:")) != -1) {
-        switch (h) {
+    while ((opt = getopt(argc, argv, "hdlve:s:p:r:a:o:f:i:b:n:w:u:")) != -1) {
+        switch (opt) {
             case 'h': {
                 printf(help.c_str(), argv[0]);
 
@@ -261,6 +271,9 @@ int e2q_action(int argc, char* argv[])
                 s = optarg;
                 if (s != nullptr) {
                     oms_el = std::string(s);
+                    if (oms_el.find("e2") == std::string::npos) {
+                        exit(-1);
+                    }
                     e2q::GlobalMainArguments.ea_or_oms = true;
                 }
                 break;
@@ -279,18 +292,19 @@ int e2q_action(int argc, char* argv[])
                 break;
             }
             case 'r': {
-                if (optarg != nullptr) {
-                    run = atoi(optarg);
-                }
+                run = parse_int(optarg);
+
                 break;
             }
             case 'a': {
-                if (optarg != nullptr) {
-                    account_number_idx = (std::size_t)atoi(optarg);
-                    if (account_number_idx < 0) {
-                        account_number_idx = 0;
-                    }
+                int opt_int = parse_int(optarg);
+                if (opt_int < 0) {
+                    account_number_idx = 0;
                 }
+                else {
+                    account_number_idx = (std::size_t)opt_int;
+                }
+
                 break;
             }
             case 'o': {
@@ -324,9 +338,9 @@ int e2q_action(int argc, char* argv[])
                 break;
             }
             case 'n': {
-                if (optarg != nullptr) {
-                    e2q::GlobalMainArguments.number_for_bin_read = atoi(optarg);
-                }
+                e2q::GlobalMainArguments.number_for_bin_read =
+                    parse_int(optarg);
+
                 break;
             }
             case 'w': {
@@ -344,8 +358,10 @@ int e2q_action(int argc, char* argv[])
                 break;
             }
             case '?':
+            case ':':
             default:
-                printf("%s -h\n", argv[0]);
+
+                printf(" %s -h\n", argv[0]);
                 exit(-1);
         }
     }
@@ -365,7 +381,7 @@ int e2q_action(int argc, char* argv[])
         process.sig();
         process.init(argv[0]);
 
-        process.save_pid(getpid(), pid_file);
+        process.save_pid(getpid());
     }
 
     if (getrlimit(RLIMIT_NOFILE, &rlim) != 0) {
@@ -388,7 +404,7 @@ int e2q_action(int argc, char* argv[])
 #ifndef DEBUG
     char log_file[256] = {0};
     if (e2q::GlobalMainArguments.ea_or_oms) {
-        snprintf(log_file, 256, "%s/oms.log",
+        snprintf(log_file, 255, "%s/oms.log",
                  e2q::GlobalMainArguments.log_dir.c_str());
     }
     else {
@@ -400,7 +416,7 @@ int e2q_action(int argc, char* argv[])
             }
             //          number_log++;
         }
-        snprintf(log_file, 256, "%s/ea_%d.log",
+        snprintf(log_file, 255, "%s/ea_%d.log",
                  e2q::GlobalMainArguments.log_dir.c_str(), getpid());
     }
 
@@ -415,7 +431,6 @@ int e2q_action(int argc, char* argv[])
     std::size_t now = ut.time() - 718281828 + 128 * (1 + run);
     std::size_t proce = eas_el.size();
     e2q::process_run_number = run;
-    std::vector<pid_t> pids;
     std::size_t m = 0;
     e2q::E2Q _e2q;
     if (e2q::GlobalMainArguments.log_dir.length() > 0) {
@@ -443,16 +458,18 @@ int e2q_action(int argc, char* argv[])
         _e2q.trader(account_number_idx, now, run);
 
         if (e2q::GlobalMainArguments.do_daemonize == 1) {
-            process.rm_pid(pid_file);
+            process.rm_pid();
         }
         return 0;
     }
 
     for (m = 0; m < proce; m++) {
+        if (oms_el.size() > 0) {
+            pipe(fd);
+        }
         pid = fork();
-        pids.push_back(pid);
 
-        switch (pids[m]) {
+        switch (pid) {
             // PID == -1 代表 fork 出錯
             case -1:
                 perror("fork()");
@@ -465,9 +482,12 @@ int e2q_action(int argc, char* argv[])
                        eas_el[m].c_str());
                 _e2q.setCfg(eas_el[m], properties);
 
-                if (oms_el.size() != 0) {
+                if (oms_el.size() > 0) {
                     close(fd[1]);
-                    read(fd[0], buffer, 2);
+
+                    // for (auto& c : children) close(c.wfd);
+
+                    read(fd[0], buffer, 1);
                     close(fd[0]);
                 }
 
@@ -480,7 +500,10 @@ int e2q_action(int argc, char* argv[])
                 // printf("{parent} Parent PID is %d\n", getpid());
                 break;
         }
-
+        if (oms_el.size() > 0) {
+            close(fd[0]);  // 父进程关读端
+            children.push_back({pid, fd[1]});
+        }
         now += processor_count;
     }
 
@@ -490,12 +513,13 @@ int e2q_action(int argc, char* argv[])
         e2q::func_type<> call_child_fun = nullptr;
 
         if (proce > 0) {
-            call_child_fun = [fd]() {
-                int num = 1;
-
-                close(fd[0]);
-                write(fd[1], &num, sizeof(num));
-                close(fd[1]);
+            call_child_fun = [children]() {
+                char num = 'a';
+                // 父进程：向每个管道各写一份 → 实现广播
+                for (auto& c : children) {
+                    write(c.wfd, &num, sizeof(num));
+                }
+                for (auto& c : children) close(c.wfd);  // 关写端让子进程收 EOF
             };  // -----  end lambda  -----
         }
 
@@ -515,7 +539,7 @@ int e2q_action(int argc, char* argv[])
         elog::echo("child pid ", pid, " status 0x%x", (long)pid, exit_status);
     }
     if (e2q::GlobalMainArguments.do_daemonize == 1) {
-        process.rm_pid(pid_file);
+        process.rm_pid();
     }
     return 0;
 

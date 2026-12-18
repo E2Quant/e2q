@@ -43,6 +43,7 @@
 
 #include "E2L/trade.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <string>
 #include <thread>
@@ -54,6 +55,8 @@
 #include "E2LScript/util_inline.hpp"
 #include "OMSPack/FixAccount.hpp"
 #include "Toolkit/Norm.hpp"
+#include "Toolkit/Util.hpp"
+#include "Toolkit/UtilTime.hpp"
 #include "TradePack/STLog.hpp"
 #include "assembler/BaseType.hpp"
 namespace e2l {
@@ -116,7 +119,7 @@ e2::Bool OrderClose(
 
     if (oi.closeTck > 0 || stoppx <= 0) {
         // 防止 传入 平仓的 ticket ID
-        // llog::bug("it'is close ticket:", ticket, " stoppx:", stoppx);
+        llog::bug("it'is close ticket:", ticket, " stoppx:", stoppx);
         return e2::Bool::B_FALSE;
     }
 
@@ -168,10 +171,10 @@ e2::Bool OrderClose(
     /**
      * ot_stop == buy buystop
      */
-
-    e2q::fix_application.OrderReplaceRequest(
-        oi.symbol, side, lots, stoppx, slippage, e2::OrdType::ot_stop, ticket,
-        quantid, e2q::ticket_now, number);
+    std::size_t now = e2q::ticket_now.load(std::memory_order_acquire);
+    e2q::fix_application.OrderReplaceRequest(oi.symbol, side, lots, stoppx,
+                                             slippage, e2::OrdType::ot_stop,
+                                             ticket, quantid, now, number);
 
     // llog::echo("close tick:", ticket, " sym:", oi.symbol);
 
@@ -223,9 +226,11 @@ e2::Bool OrderSend(e2::Int_e symbol,    // symbol  Symbol for trading.
     }
 
     if (e2q::FixPtr->_fix_symbols.at(symbol).dia != e2q::DoIAction::LIST) {
+        e2q::UtilTime ut;
         llog::bug("symbol is delisting:e2q::TradeStatus::CLOSEING", symbol,
                   " dia:", e2q::FixPtr->_fix_symbols.at(symbol).dia,
-                  " ticket time:", e2q::ticket_now);
+                  " ticket time:",
+                  ut.toDate(e2q::ticket_now.load(std::memory_order_acquire)));
 
         return e2::Bool::B_FALSE;
     }
@@ -245,7 +250,7 @@ e2::Bool OrderSend(e2::Int_e symbol,    // symbol  Symbol for trading.
     if (expenditure > free_cash) {
         std::string cond = llog::format(
             "expenditure: %.2f total cash:%.2f, freeze:%.2f number:%ld, "
-            "price:%lu, qty: %lu",
+            "price:%zu, qty: %zu",
             expenditure, e2q::FixPtr->_cash.TotalCash(number),
             e2q::FixPtr->_cash.FreezeCash(number), number, price, qty);
         llog::bug(cond);
@@ -261,7 +266,8 @@ e2::Bool OrderSend(e2::Int_e symbol,    // symbol  Symbol for trading.
     //     llog::bug("has order");
     //     return e2::Bool::B_FALSE;
     // }
-    e2q::FixPtr->_freeze_time[symbol] = e2q::ticket_now;
+    e2q::FixPtr->_freeze_time[symbol] =
+        e2q::ticket_now.load(std::memory_order_acquire);
 
     side = (e2::Side)NUMBERVAL(side);
 
@@ -284,10 +290,9 @@ e2::Bool OrderSend(e2::Int_e symbol,    // symbol  Symbol for trading.
     }
 
     e2q::FixPtr->_cash.add_freeze(number, expenditure);
-
+    std::size_t now = e2q::ticket_now.load(std::memory_order_acquire);
     e2q::fix_application.NewOrderSingle(symbol, side, qty, price, slippage,
-                                        ordtype, quantid, e2q::ticket_now,
-                                        number);
+                                        ordtype, quantid, now, number);
 
     return e2::Bool::B_TRUE;
 } /* -----  end of function OrderSend  ----- */
@@ -727,7 +732,7 @@ e2::Int_e OrderOpenTime(e2::Int_e ticket, e2::OOTType oot)
 
         e2q::UtilTime ut;
         std::string ys = ut.millitostr(ret, fmt.c_str());
-        ret = atoi(ys.c_str());
+        ret = parse_int(ys.c_str());
     }
     return VALNUMBER(ret);
 } /* -----  end of function OrderOpenTime  ----- */

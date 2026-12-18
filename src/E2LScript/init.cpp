@@ -43,6 +43,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -303,6 +304,10 @@ void mktype(e2::Int_e tb)
  */
 void tframe(e2::Int_e t)
 {
+    if (e2q::FixPtr == nullptr) {
+        e2q::elog::bug("FixPtr is null!");
+        return;
+    }
     t = NUMBERVAL(t);
     e2::TimeFrames tf = e2q::EnumValid(t);
 
@@ -365,8 +370,13 @@ e2::Int_e gettframe(e2::Int_e idx)
     FIX_PTR_IS_NULL_RETURN();
 
     idx = NUMBERVAL(idx);
+    if (e2q::FixPtr->_tf.size() == 0) {
+        return 0;
+    }
     idx = idx % e2q::FixPtr->_tf.size();
-
+    if (e2q::FixPtr->_tf.at(idx) == 0) {
+        return 0;
+    }
     e2::TimeFrames tf = e2q::FixPtr->_tf.at(idx);
     return VALNUMBER(tf);
 } /* -----  end of function gettframe  ----- */
@@ -457,14 +467,15 @@ void TradeTime(e2::Int_e open_hour, e2::Int_e open_min, e2::Int_e close_hour,
                e2::Int_e close_min)
 {
     FIN_FABR_IS_NULL();
+    if (e2q::FinFabr->_tradetime.size() == 0) {
+        e2q::TradeTime tt;
+        tt.open_hour = NUMBERVAL(open_hour);
+        tt.open_min = NUMBERVAL(open_min);
+        tt.close_hour = NUMBERVAL(close_hour);
+        tt.close_min = NUMBERVAL(close_min);
 
-    e2q::TradeTime tt;
-    tt.open_hour = NUMBERVAL(open_hour);
-    tt.open_min = NUMBERVAL(open_min);
-    tt.close_hour = NUMBERVAL(close_hour);
-    tt.close_min = NUMBERVAL(close_min);
-
-    e2q::FinFabr->_tradetime.push_back(tt);
+        e2q::FinFabr->_tradetime.push_back(tt);
+    }
 
 } /* -----  end of function TradeTime  ----- */
 
@@ -693,6 +704,10 @@ void QuantVersion(e2::Int_e major, e2::Int_e minor, e2::Int_e patch)
                  e2q::FinFabr->_e2l_ver.min, e2q::FinFabr->_e2l_ver.patch) +
         1;
     v = MALLOC(char, len);
+    if (v == nullptr) {
+        llog::bug("malloc is nullptr");
+        return;
+    }
     snprintf(v, len, "%d.%d.%d", e2q::FinFabr->_e2l_ver.maj,
              e2q::FinFabr->_e2l_ver.min, e2q::FinFabr->_e2l_ver.patch);
 
@@ -715,7 +730,7 @@ void QuantVersion(e2::Int_e major, e2::Int_e minor, e2::Int_e patch)
     if (r && gsql->tuple_size() > 0) {
         gsql->OneHead(&field, &val);
         if (val != nullptr) {
-            e2q::FinFabr->_QuantVerId = stoi(val);
+            e2q::FinFabr->_QuantVerId = parse_int(val);
         }
     }
     else {
@@ -730,7 +745,7 @@ void QuantVersion(e2::Int_e major, e2::Int_e minor, e2::Int_e patch)
         if (r) {
             gsql->OneHead(&field, &val);
             if (val != nullptr) {
-                e2q::FinFabr->_QuantVerId = stoi(val);
+                e2q::FinFabr->_QuantVerId = parse_int(val);
             }
         }
     }
@@ -800,9 +815,7 @@ e2::Int_e LastVerId()
     bool r = SelectSQL(gsql, sql);
     if (r && gsql->tuple_size() > 0) {
         gsql->OneHead(&field, &val);
-        if (val != nullptr) {
-            id = stoi(val);
-        }
+        id = parse_int(val);
     }
 
     e2q::GlobalDBPtr->release(idx);
@@ -922,7 +935,8 @@ void ConfigShow()
         tp << "thread Postion" << e2q::FixPtr->_cash._thread_pos.size();
         tp << "thread size" << e2q::FixPtr->_cash._tsize;
         tp << "offers" << e2q::FixPtr->_offers;
-        tp << "thread number" << e2q::e2l_thread_num;
+        tp << "thread number"
+           << e2q::e2l_thread_num.load(std::memory_order_acquire);
     }
     else if (e2q::FinFabr != nullptr) {
         fix_cfg = e2q::FinFabr->_fix_cfg;
@@ -931,12 +945,14 @@ void ConfigShow()
             "%d.%d.%d", e2q::FinFabr->_e2l_ver.maj, e2q::FinFabr->_e2l_ver.min,
             e2q::FinFabr->_e2l_ver.patch);
 
-        std::string tread_time =
-            llog::format("%02ld:%02ld - %02ld:%02ld",
-                         e2q::FinFabr->_tradetime.at(0).open_hour,
-                         e2q::FinFabr->_tradetime.at(0).open_min,
-                         e2q::FinFabr->_tradetime.at(0).close_hour,
-                         e2q::FinFabr->_tradetime.at(0).close_min);
+        std::string tread_time = "";
+        if (e2q::FinFabr->_tradetime.size() > 0) {
+            tread_time = llog::format("%02ld:%02ld - %02ld:%02ld",
+                                      e2q::FinFabr->_tradetime.at(0).open_hour,
+                                      e2q::FinFabr->_tradetime.at(0).open_min,
+                                      e2q::FinFabr->_tradetime.at(0).close_hour,
+                                      e2q::FinFabr->_tradetime.at(0).close_min);
+        }
 
         tp << "fix cfg" << fix_cfg;
         tp << "kafka" << e2q::FinFabr->_source;

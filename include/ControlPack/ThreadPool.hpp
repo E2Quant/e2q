@@ -120,7 +120,7 @@ public:
     }
     void emit(T t, T timestamp)
     {
-        // std::unique_lock lock(guard);
+        std::unique_lock lock(guard);
         // std::cout << "emit" << std::endl;
         for (auto it = _arg_jobs.begin(); it != _arg_jobs.end(); ++it) {
             it->second.push({t, timestamp});
@@ -148,6 +148,12 @@ private:
         std::queue<std::pair<T, T>> q;
         {
             std::unique_lock lock(guard);
+
+            if (_thread_queue.size() == 0) {
+                elog::bug("thread queue is empty");
+                return;
+            }
+
             _arg_jobs.insert({_id, q});
 
             std::size_t thread_num = _thread_queue.front();
@@ -166,15 +172,15 @@ private:
             thread_local std::packaged_task<std::size_t()> job;
             std::future<std::size_t> result;
             {
-                if (!_active && _arg_jobs[_id].empty()) {
-                    elog::echo("exit");
-                    break;
-                }
                 /**
                  * e2l 那儿不需要再加锁了
                  * 或者以后再优化吧
                  */
                 std::unique_lock lock(guard);
+                if (!_active && _arg_jobs[_id].empty()) {
+                    elog::echo("exit");
+                    break;
+                }
 
                 cv.wait(lock,
                         [&] { return !_arg_jobs[_id].empty() || !_active; });

@@ -93,10 +93,15 @@ void Container::Cell(std::vector<e2::TimeFrames>& tf,
 void Container::InitCell()
 {
     std::vector<size_t> symId = FixPtr->_symbols;
-
+    int sleep = 20;
     while (_time_frames.size() == 0) {
         // 以后再优化吧
         TSleep(FixPtr->_offer_time);
+        sleep--;
+        if (sleep == 0) {
+            elog::bug("timo out init cell");
+            return;
+        }
         //       elog::bug("_time_frames.size() :", _time_frames.size());
     }
 
@@ -187,11 +192,17 @@ int Container::push(std::array<e2q::SeqType, trading_protocols>& data)
     SeqType trad_time = data[Trading::t_time];
 
     // 毫秒 和秒的问题
-    std::size_t timestamp = trad_time / DEF_NSEC;
+    SeqType timestamp = trad_time / DEF_NSEC;
 
     if (FixPtr->_onOpen) {
         // 强制前置时间
         timestamp -= frame * minute;
+    }
+
+    if (timestamp < 0) {
+        elog::bug("timestamp:", timestamp, " frame:", frame,
+                  " minute:", minute);
+        return -1;
     }
 
     std::size_t intervalTime = 0;
@@ -203,19 +214,20 @@ int Container::push(std::array<e2q::SeqType, trading_protocols>& data)
         }
         return -1;
     }
-    std::size_t time_flag = 0;
+    // std::size_t time_flag = 0;
     std::size_t gmtTime = 0;
     if (FixPtr->_gmt > 0) {
         gmtTime = ut.offset_gmt();
     }
 
+    e2::TimeFrames time_flag;
     for (std::size_t m = 0; m < _cells.at(stock).size(); m++) {
-        if (_cells.at(stock).at(m).frame < frame) {
+        time_flag = _cells.at(stock).at(m).frame;
+
+        if (time_flag < frame) {
             // 不支持生成小于 源数据 的周期
             continue;
         }
-
-        time_flag = _cells.at(stock).at(m).frame;
 
         switch (time_flag) {
             case e2::TimeFrames::PERIOD_CURRENT:
@@ -290,7 +302,7 @@ int Container::push(std::array<e2q::SeqType, trading_protocols>& data)
         ret = _cells.at(stock).at(m).data->read(&ohlc);
         pause = false;
 
-        _now = timestamp * DEF_NSEC;
+        _now.store(trad_time, std::memory_order_release);
 
         if (stock > 0) {
             row = _cells.at(stock).at(m).data->hash_row();
@@ -440,9 +452,9 @@ std::size_t Container::deviation(std::size_t timestamp, size_t timeFlag)
     const char hh[] = "%H";
     const char mm[] = "%M";
     std::string hhr = ut.stamptostr(timestamp, hh);
-    std::size_t hour = atol(hhr.c_str());
+    std::size_t hour = parse_int(hhr.c_str());
     std::string mmr = ut.stamptostr(timestamp, mm);
-    std::size_t min = atol(mmr.c_str());
+    std::size_t min = parse_int(mmr.c_str());
 
     std::size_t now_total_time = hour * 60 + min;
 
@@ -732,14 +744,15 @@ int Container::read(std::array<SeqType, ohlc_column>& ohlc, std::size_t stock,
 int Container::tail(std::array<SeqType, ohlc_column>& ohlc)
 {
     int ret = -1;
-
-    if (_cells.size() == 0) {
+    std::size_t index_cfi = 0;
+    if (_cells.count(index_cfi) == 0) {
         return ret;
     }
-    for (auto cell : _cells.at(0)) {
-        ret = _cells.at(0).at(0).data->read(&ohlc);
-        break;
+    if (_cells.at(index_cfi).size() == 0) {
+        return ret;
     }
+    ret = _cells.at(index_cfi).at(0).data->read(&ohlc);
+
     return ret;
 } /* -----  end of function Container::tail  ----- */
 
@@ -782,7 +795,8 @@ void Container::dump()
  *
  * ============================================
  */
-void Container::logs(std::array<std::array<e2q::SeqType, ohlc_column>, 5> bar)
+void Container::logs(
+    const std::array<std::array<e2q::SeqType, ohlc_column>, 5>& bar)
 {
     UtilTime ut;
     const char* fmt = "%Y-%m-%d %H:%M";

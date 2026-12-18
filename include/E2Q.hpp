@@ -70,7 +70,7 @@ public:
     void exchange(int pros, func_type<> child_process);
     void log_dir(std::string&);
     void lib_dirs(const std::vector<std::string>&);
-    void trader(size_t n, std::size_t quant_start, int run);
+    void trader(int n, std::size_t quant_start, int run);
     /* ====================  MUTATORS =======================================
      */
 

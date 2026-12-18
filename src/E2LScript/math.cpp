@@ -287,7 +287,11 @@ e2::Int_e ArrayLast(e2::Int_e id, const char* _vname, e2::Int_e loc,
 {
     id = NUMBERVAL(id);
 
-    std::size_t idx = e2q::e2_share_array.length(id) - 2;
+    e2::Int_e idx = 0;
+    // if (e2q::e2_share_array.length(id) >= 2) {
+    idx = e2q::e2_share_array.length(id) - 2;
+    // }
+
     e2::Int_e val = e2q::e2_share_array.get(id, idx);
 
     return val;
@@ -572,7 +576,11 @@ e2::Int_e Floor(e2::Int_e v)
  */
 e2::Int_e Log(e2::Int_e v)
 {
+    if (v < 0) {
+        return 0;
+    }
     double vd = (double)NUMBERVAL(v);
+
     vd = std::log(vd);
     return VALNUMBER(vd);
 } /* -----  end of function Log  ----- */
@@ -590,6 +598,10 @@ e2::Int_e Log(e2::Int_e v)
  */
 e2::Int_e Log2(e2::Int_e v)
 {
+    if (v < 0) {
+        return 0;
+    }
+
     double vd = (double)NUMBERVAL(v);
     vd = std::log2(vd);
     return VALNUMBER(vd);
@@ -609,6 +621,10 @@ e2::Int_e Log2(e2::Int_e v)
  */
 e2::Int_e Log10(e2::Int_e v)
 {
+    if (v < 0) {
+        return 0;
+    }
+
     double vd = (double)NUMBERVAL(v);
     vd = std::log10(vd);
     return VALNUMBER(vd);

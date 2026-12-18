@@ -51,7 +51,6 @@
 #include "E2LScript/ExternClazz.hpp"
 #include "E2LScript/e2lLead.hpp"
 #include "e2/e2l.hpp"
-#include "libs/snowflake.hpp"
 namespace e2q {
 
 enum __e2lType {

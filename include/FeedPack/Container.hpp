@@ -89,6 +89,7 @@ public:
     Container()
     {
         _listener.store(0, std::memory_order_release);
+        _now.store(0, std::memory_order_release);
     }; /* constructor */
 
     /* ====================  ACCESSORS =======================================
@@ -155,7 +156,7 @@ public:
             return ret;
         }
         for (auto cell : _cells.at(stock)) {
-            if (cell.frame == timeframe) {
+            if (cell.frame == timeframe || _cells.at(stock).size() > 0) {
                 ret = _cells.at(stock).at(m).data->read(&ohlcs);
 
                 break;
@@ -181,7 +182,7 @@ private:
     std::size_t deviation(std::size_t timestamp, size_t timeFlag);
 
     void dump();
-    void logs(std::array<std::array<SeqType, ohlc_column>, 5> trad_data);
+    void logs(const std::array<std::array<SeqType, ohlc_column>, 5>& trad_data);
     /* ====================  DATA MEMBERS
      * ======================================= */
     trigger_ptr _trigger = std::make_shared<Trigger>();
@@ -197,8 +198,7 @@ private:
     // symbol id
     std::map<size_t, std::vector<CellShape>> _cells;
 
-    std::size_t _now = 0;
-
+    std::atomic<std::size_t> _now;
     std::vector<e2::TimeFrames> _time_frames;
     std::vector<TradeTime> _trade_time;
 }; /* -----  end of class Container  ----- */

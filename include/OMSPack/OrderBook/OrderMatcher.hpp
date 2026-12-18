@@ -52,6 +52,7 @@
 #include "E2L/E2LType.hpp"
 #include "OMSPack/OrderBook/Market.hpp"
 #include "OMSPack/OrderBook/Order.hpp"
+#include "Toolkit/Norm.hpp"
 #include "assembler/BaseType.hpp"
 namespace e2q {
 
@@ -126,8 +127,7 @@ private:
      */
     e2::Int_e _market_price = 0;
 
-    using Mute = BasicLock::mutex_type;
-    mutable Mute _OMMutex;
+    mutable ShareMute _OMMutex;
 
 }; /* -----  end of class OrderMatcher  ----- */
 

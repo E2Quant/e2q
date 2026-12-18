@@ -48,6 +48,8 @@
 #include <string>
 #include <utility>
 
+#include "E2LScript/ExternClazz.hpp"
+#include "Toolkit/Norm.hpp"
 #include "assembler/BaseType.hpp"
 
 namespace e2q {
@@ -65,7 +67,7 @@ namespace e2q {
  */
 bool OrderMatcher::insert(OrderItem* order)
 {
-    BasicLock _lock(_OMMutex);
+    BasicShareUnlock _lock(_OMMutex);
     std::string sym = order->getSymbol();
     MarketType::iterator i = _markets->find(sym);
     Market* _mark = nullptr;
@@ -73,6 +75,12 @@ bool OrderMatcher::insert(OrderItem* order)
         _mark = MALLOC(Market);
         if (_mark->insert(order)) {
             _markets->insert(std::make_pair(sym, _mark));
+        }
+        else {
+            RELEASE(_mark);
+            elog::bug("mark insert error");
+
+            return false;
         }
     }
     else {
@@ -97,6 +105,8 @@ void OrderMatcher::erase(OrderItem* order)
 
 OrderItem* OrderMatcher::find(std::string symbol, std::size_t ticket)
 {
+    BasicShareLock _lock(_OMMutex);
+
     MarketType::iterator i = _markets->find(symbol);
     if (i == _markets->end()) return nullptr;
     return i->second->find(ticket);
@@ -131,6 +141,8 @@ void OrderMatcher::mprice(e2::Int_e p)
  */
 std::size_t OrderMatcher::OrderSize(std::string sym)
 {
+    BasicShareLock _lock(_OMMutex);
+
     std::size_t len = 0;
     if (_markets->count(sym) > 0) {
         len = _markets->at(sym)->length();
@@ -151,6 +163,8 @@ std::size_t OrderMatcher::OrderSize(std::string sym)
  */
 std::size_t OrderMatcher::OrderSizes()
 {
+    BasicShareLock _lock(_OMMutex);
+
     std::size_t len = 0;
     for (auto it = _markets->begin(); it != _markets->end(); it++) {
         len += it->second->length();
@@ -166,7 +180,7 @@ bool OrderMatcher::match(std::string symbol, std::queue<OrderLots>& lots,
                          e2::Int_e market_price, e2::Int_e adj_price,
                          std::size_t now_time)
 {
-    BasicLock _lock(_OMMutex);
+    BasicShareLock _lock(_OMMutex);
 
     MarketType::iterator i = _markets->find(symbol);
     if (i == _markets->end()) {
@@ -178,11 +192,16 @@ bool OrderMatcher::match(std::string symbol, std::queue<OrderLots>& lots,
 bool OrderMatcher::match(std::queue<OrderLots>& lots, e2::Int_e adj_price,
                          std::size_t now_time)
 {
-    BasicLock _lock(_OMMutex);
+    BasicShareLock _lock(_OMMutex);
 
     MarketType::iterator i;
-    for (i = _markets->begin(); i != _markets->end(); ++i)
+    for (i = _markets->begin(); i != _markets->end(); ++i) {
+        if (i->second == nullptr) {
+            elog::bug("market second is nullptr");
+            continue;
+        }
         i->second->match(lots, _market_price, adj_price, now_time);
+    }
     return lots.size() != 0;
 }
 
@@ -202,7 +221,11 @@ int OrderMatcher::AddBotTicket(SeqType ticket, e2::OrdType ordType,
 {
     FIX::SessionID sid;
     e2::Side bside = e2::Side::os_Sell;
-
+    if (FinFabr->_stock.count(symbol) == 0 ||
+        FinFabr->_fix_symbols.count(symbol) == 0) {
+        elog::bug("stock not found symbol:", symbol);
+        return -1;
+    }
     auto it = FinFabr->_stock.at(symbol);
     SeqType ctime = it[Trading::t_time];
     double order_price = it[Trading::t_price];
@@ -231,7 +254,10 @@ int OrderMatcher::AddBotTicket(SeqType ticket, e2::OrdType ordType,
 
         bot->Bot();
 
-        insert(bot);
+        bool ret = insert(bot);
+        if (ret == false) {
+            RELEASE(bot);
+        }
     }
     return 0;
 } /* -----  end of function OrderMatcher::AddBotTicket  ----- */
@@ -287,7 +313,7 @@ bool OrderMatcher::OrdTypePending()
  */
 void OrderMatcher::TopLevelPrice(const std::string& symbol, SeqType val)
 {
-    std::pair<e2::Int_e, e2::Int_e> tlp{0, 0};
+    // std::pair<e2::Int_e, e2::Int_e> tlp{0, 0};
 
     if (_markets == nullptr) {
         elog::bug("_market is nullptr!");
@@ -302,10 +328,10 @@ void OrderMatcher::TopLevelPrice(const std::string& symbol, SeqType val)
     }
     MarketType::const_iterator i = _markets->find(symbol);
     if (i == _markets->end()) return;
-    tlp = i->second->top_bid_ask_price();
+
+    // tlp = i->second->top_bid_ask_price();
     // elog::echo("sym:", symbol, " size:", _markets->size(), " bid:",
     // tlp.first,
-
-    //           " ask:", tlp.second, " now:", val);
+    //            " ask:", tlp.second, " now:", val);
 } /* -----  end of function OrderMatcher::TopLevelPrice  ----- */
 }  // namespace e2q

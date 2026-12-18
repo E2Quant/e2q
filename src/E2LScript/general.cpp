@@ -105,7 +105,7 @@ void log(e2::Int_e s, const char* _vname, e2::Int_e loc, const char* _path)
     else {
         lp.numtype(e2q::NumberType_t::POSITIVE);
     }
-    lp.value((std::uint64_t)abs(s));
+    lp.value((std::uint64_t)std::abs(s));
     std::uint16_t decis = 0;
     lp.deci(decis);
     lp.loc((std::uint32_t)loc);
@@ -156,7 +156,7 @@ void PrintLine(e2::Int_e s, const char* _vname, e2::Int_e loc,
     lp.logtype(e2q::LogType_t::LINE);
     lp.numtype(e2q::NumberType_t::POSITIVE);
 
-    lp.value((std::uint64_t)abs(s));
+    lp.value((std::uint64_t)std::abs(s));
     std::uint16_t decis = 0;
     lp.deci(decis);
     lp.loc((std::uint32_t)loc);
@@ -181,11 +181,16 @@ void PrintLine(e2::Int_e s, const char* _vname, e2::Int_e loc,
 void PrintDeci(e2::Int_e val, e2::Int_e deci, const char* _vname, e2::Int_e loc,
                const char* _path)
 {
+    if (_vname == nullptr) {
+        llog::bug("vname is nullptr");
+        return;
+    }
     int dec = NUMBERVAL(deci);
     int n = snprintf(NULL, 0, "%s", _vname);
     if (_vname == nullptr || n < 1) {
         if (_path != nullptr) {
-            llog::bug(llog::format("%lu vname is null path:%s", loc, _path));
+            llog::bug(llog::format("%zu vname is null path:%s",
+                                   (std::size_t)loc, _path));
         }
         return;
     }
@@ -210,8 +215,8 @@ void PrintDeci(e2::Int_e val, e2::Int_e deci, const char* _vname, e2::Int_e loc,
     else {
         lp.numtype(e2q::NumberType_t::POSITIVE);
     }
-    lp.value((std::uint64_t)abs(val));
-    lp.deci((std::uint16_t)abs(dec));
+    lp.value((std::uint64_t)std::abs(val));
+    lp.deci((std::uint16_t)std::abs(dec));
     lp.loc((std::uint32_t)loc);
     lp.vname(_vname);
     lp.path(_path);
@@ -238,7 +243,7 @@ void PrintTime(e2::Int_e i, const char* _vname, e2::Int_e loc,
     }
     int n = snprintf(NULL, 0, "%s", _vname);
     if (_vname == nullptr || n < 1) {
-        llog::bug(llog::format("%lu vname is null path:%s", loc, _path));
+        llog::bug(llog::format("%d vname is null path:%s", (int)loc, _path));
         return;
     }
 
@@ -260,7 +265,7 @@ void PrintTime(e2::Int_e i, const char* _vname, e2::Int_e loc,
     lp.logtype(e2q::LogType_t::TIME);
     lp.numtype(e2q::NumberType_t::POSITIVE);
 
-    lp.value((std::uint64_t)abs(i));
+    lp.value((std::uint64_t)std::abs(i));
     std::uint16_t decis = 0;
     lp.deci(decis);
     lp.loc((std::uint32_t)loc);
@@ -359,12 +364,7 @@ e2::Int_e fetch(e2::Int_e id)
         return VALNUMBER(-1);
     }
     e2::Int_e val = VALNUMBER(-1);
-    try {
-        val = e2q::e2l_silk.get(_id, id);
-    }
-    catch (std::exception& e) {
-        std::cout << "e2l_silk " << std::endl;
-    }
+    val = e2q::e2l_silk.get(_id, id);
 
     return val;
 
@@ -385,20 +385,16 @@ void store(e2::Int_e id, e2::Int_e val)
 {
     std::thread::id _id;
     id = NUMBERVAL(id);
-    try {
-        e2::Bool ret = e2::Bool::B_FALSE;
-        E2LSILK(ret, _id, id);
+    e2::Bool ret = e2::Bool::B_FALSE;
+    E2LSILK(ret, _id, id);
 
-        if (ret == e2::Bool::B_FALSE) {
-            e2q::e2l_silk.insert(_id, id, val);
-        }
-        else {
-            e2q::e2l_silk.update(_id, id, val);
-        }
+    if (ret == e2::Bool::B_FALSE) {
+        e2q::e2l_silk.insert(_id, id, val);
     }
-    catch (std::exception& e) {
-        std::cout << "e2l_silk 1 " << std::endl;
+    else {
+        e2q::e2l_silk.update(_id, id, val);
     }
+
 } /* -----  end of function store  ----- */
 
 /*

@@ -196,7 +196,7 @@ void FixGuard::updateOrder(const OrderLots& order, char status, double equity)
         exec.setValue(FIX::ExecType_TRADE);
     }
     else if (status == FIX::OrdStatus_CANCELED) {
-        exec.setValue(FIX::OrdStatus_CANCELED);
+        exec.setValue(FIX::ExecType_CANCELED);
     }
     else {
         exec.setValue(FIX::ExecType_NEW);
@@ -255,20 +255,32 @@ void FixGuard::updateOrder(const OrderLots& order, char status, double equity)
             return;
         }
         int cfi = 0;
-        for (auto it : FinFabr->_fix_symbols) {
-            if (it.first == 0) {
-                continue;
-            }
-            // &&
-            //    it.second.dia == DoIAction::LIST
-            // 这儿以后优化吧
 
-            if (it.second.symbol == order.symbol) {
-                if (it.first > cfi) {
-                    cfi = it.first;
-                }
+        auto fun = [&cfi, &order](int cficode, FixSymbolType fst) {
+            if (cficode == 0) {
+                return true;
             }
-        }
+            if ((fst.symbol == order.symbol) && (cficode > cfi)) {
+                cfi = cficode;
+            }
+            return true;
+        };  // -----  end lambda  -----
+        FinFabr->_fix_symbols.for_each(fun);
+
+        // for (auto it : FinFabr->_fix_symbols) {
+        //     if (it.first == 0) {
+        //         continue;
+        //     }
+        //     // &&
+        //     //    it.second.dia == DoIAction::LIST
+        //     // 这儿以后优化吧
+
+        //     if (it.second.symbol == order.symbol) {
+        //         if (it.first > cfi) {
+        //             cfi = it.first;
+        //         }
+        //     }
+        // }
         std::string cfi_str = elog::format(
             "(SELECT id FROM stockinfo WHERE symbol=%d ORDER BY id DESC LIMIT "
             "1 )",
@@ -316,7 +328,9 @@ void FixGuard::updateOrder(const OrderLots& order, char status, double equity)
 
         if (status == FIX::OrdStatus_FILLED ||
             status == FIX::OrdStatus_PARTIALLY_FILLED) {
-            executionReport.set(FIX::LastQty(order.lastExecutedQuantity));
+            // 改为 gap
+            executionReport.set(FIX::LastQty(order.gap));
+            // executionReport.set(FIX::LastQty(order.lastExecutedQuantity));
 
             executionReport.set(FIX::LastPx(order.lastExecutedPrice));
             gsql->insert_field("cumqty", order.executedQuantity);
@@ -346,8 +360,9 @@ void FixGuard::updateOrder(const OrderLots& order, char status, double equity)
             // sell update buy ticket openqty
             gsql->update_table("trades");
 
-            std::string incqty =
-                " openqty - " + std::to_string(order.lastExecutedQuantity);
+            std::string incqty = " openqty - " +
+                                 std::to_string(order.lastExecutedQuantity) +
+                                 " - " + std::to_string(order.gap);
             gsql->update_field("openqty", incqty);
 
             gsql->update_condition("ticket", order.TradeTicket);
@@ -402,7 +417,7 @@ void FixGuard::MassQuote(const FIX::SessionID& session)
     char fmt[] = "%02ld%02ld%02ld%02ld";
     FIX::EventDate edate;
 
-    for (auto sym : e2q::FinFabr->_fix_symbols) {
+    for (auto& sym : e2q::FinFabr->_fix_symbols.snapshot()) {
         if (sym.second.dia == DoIAction::DELISTING ||
             sym.second.only_ea == OnlyEA::LOCKFOREA) {
             // delisting 就不要再传过去了

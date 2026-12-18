@@ -94,11 +94,17 @@ public:
         _lastExecutedPrice = price;
         _lastExecutedQuantity = 0;
         _trade_amount = 0;
-
+        _isCloseOrder = false;
+        _bot = false;
         _quantitative = 0;
+        _long_short = false;
+        _margin = 0;
+        _gap = 0;
     } /* constructor */
 
     /* =============  ACCESSORS     =================== */
+    // 这儿反馈给 撮合链表，是不是已经撮合完成了
+    // 对应外API 是 bidorders.empty()
     bool volatility() { return isFilled(); }
     /* =============  MUTATORS      =================== */
     std::size_t getTicket() const { return _ticket; }
@@ -108,15 +114,20 @@ public:
     long getExecutedQuantity() const { return _executedQuantity; }
     double getAvgExecutedPrice() const { return _avgExecutedPrice; }
     long getLeavesQty() const { return _leavesQty; }
+    long getGap() const { return _gap; }
+    void setGap(long gap)
+    {
+        if (_leavesQty > 0) {
+            _leavesQty -= gap;
+            _quantity -= gap;
+            if (_bot == 1) {
+                _executedQuantity -= gap;
+            }
+        }
+    }
     e2::OrdType getType() const { return _type; }
     std::size_t market_time() const { return _time; }
-    bool isFilled() const
-    {
-        /* elog::info("ticket:", _ticket, " quantity:", _quantity, */
-        /*           " execqty:", _executedQuantity, " openqty:",
-         * _openQuantity); */
-        return _quantity == _executedQuantity || _openQuantity == 0;
-    }
+    bool isFilled() const;
     bool isClosed() const { return _openQuantity == 0; }
     void Closeed()
     {
@@ -131,6 +142,7 @@ public:
     void Adj(double apx) { _adjprice = apx; }
     double Adj() { return _adjprice; }
     double amount() { return _trade_amount; }
+    double margin() { return _margin; }
     void Margin(double margin) { _margin = margin; }
 
     /**
@@ -145,106 +157,24 @@ public:
     /**
      * 计算有多少 qty 可以撮合，在 checkorder fix application 这儿用的
      */
-    long CloseOrder(long lots)
-    {
-        _isCloseOrder = true;
-        // 分红加上来的在 match bot 的时候，也得加一下
-        // long all_qty = _quantity;
-        if (FinFabr->_exdr_qty.count(_ticket) == 1 &&
-            FinFabr->_exdr_qty.at(_ticket) > 0) {
-            _executedQuantity = _quantity =
-                _quantity * (1.0 + FinFabr->_exdr_qty.at(_ticket));
-
-            FinFabr->_exdr_qty[_ticket] = 0;
-        }
-        if (lots > _quantity) {
-            return _quantity;
-        }
-
-        return lots;
-    }
+    long CloseOrder(long lots);
 
     /**
      * 撮合成功之后减去 lots 的 qty
      */
-    void Lots(long lots)
-    {
-        if (lots > _openQuantity || lots == 0) {
-            elog::bug("error, lots:", lots, " in ticket:", _ticket);
-            _openQuantity = 0;
-            return;
-        }
-        _openQuantity -= lots;
-    }
+    void Lots(long lots);
+
     bool isCloseOrder() { return _isCloseOrder; }
 
-    long execute(double price, long quantity)
-    {
-        /**
-         * ioc
-         */
-        long effect = 0;
-
-        if (_long_short == 0 && _bot == false) {
-            // 如果 是平仓就不进这儿
-            effect = FinFabr->effectQty(price, _margin);
-
-            if (effect < quantity) {
-                quantity = effect;
-            }
-        }
-
-        if (quantity > _leavesQty) {
-            quantity = _leavesQty;
-        }
-
-        double true_price = price;
-#ifdef NUMBER_DECI
-        true_price = NUMBERVAL(price);
-#endif
-
-        // 当前一笔 成交金额，为此订单的成交总金额
-        double trade_amount = FinFabr->effect(true_price, (double)quantity);
-
-        double exec_amount =
-            FinFabr->effect(_avgExecutedPrice, _executedQuantity);
-
-        _avgExecutedPrice = ((trade_amount + exec_amount) /
-                             (double)(quantity + _executedQuantity)) /
-                            FinFabr->_lot_and_share;
-
-        _leavesQty -= quantity;
-        _executedQuantity += quantity;
-        _lastExecutedPrice = price;
-        _lastExecutedQuantity = quantity;
-
-        _trade_amount += trade_amount;
-
-        // 开仓的时候计算
-        if (_bot == false && _long_short == 0) {
-            // elog::echo(" margin :", _margin, " ticket:", _ticket);
-            _margin -= trade_amount;
-            if (_leavesQty > 0 && _margin <= 0) {
-                Closeed();
-            }
-        }
-
-        return quantity;
-    }
-    void shorted() { _long_short = 1; }
+    long execute(double price, long quantity);
+    void shorted() { _long_short = true; }
     void cancel() { _lastExecutedQuantity = 0; }
-    void qtyAtive(long qty)
-    {
-        if (qty == 0) {
-            _executedQuantity = 0;
-            disable();
-        }
-        _quantitative = qty;
-    }
+    void qtyAtive(long qty);
+
     long qtyAtive() { return _quantitative; }
     void swap_fee(std::uint32_t overnight)
-
     {
+        // 隔夜费用
         _order_swap_fee = overnight * (FinFabr->_order_swap_rate * _quantity *
                                        _price / FinFabr->_lot_and_share);
     }
@@ -307,21 +237,22 @@ private:
     std::size_t _ticket = 0;
     double _price = 0;
     double _adjprice = 0;
-    long _quantity = 0;
+    double _avgExecutedPrice = 0;
+    double _lastExecutedPrice = 0;
 
+    long _quantity = 0;
     long _openQuantity = 0;
     long _leavesQty = 0;
     long _executedQuantity = 0;
-    double _avgExecutedPrice = 0;
-    double _lastExecutedPrice = 0;
     long _lastExecutedQuantity = 0;
-
     long _quantitative = 0;  // 定量，上游交易分批次返回来的交易量，以这个为准
+    long _gap = 0;           // e2::TimeInForce::tif_immediate_or_cancel
+                             // 还差多少没有撮合完成
     bool _bot = false;
 
     bool _isCloseOrder = false;
     // 0 = long 1 = short
-    int8_t _long_short = 0;
+    bool _long_short = false;
     e2::OrdType _type;
     // 当前一笔交易的金额
     double _margin = 0;
@@ -361,8 +292,10 @@ struct OrderLots {
     long executedQuantity;
     double avgExecutedPrice;
     long lastExecutedQuantity;
+    long gap;
     double lastExecutedPrice;
     double trade_amount;
+    double margin;
 
     // 在这儿记录手续费
     double commission = 0;
@@ -422,7 +355,9 @@ public:
     void TradeTicket(e2::Int_e t)
     {
         _TradeTicket = t;
-        _pending->shorted();
+        if (t > 0) {
+            _pending->shorted();
+        }
     }
     e2::Int_e getCloseTicket() { return _TradeTicket; }
     e2::Int_e getTime() { return _time; }
@@ -450,6 +385,8 @@ public:
         lots.ctime = _time;
         lots.otime = _otime;
         lots.order_swap_fee = _pending->swap_fee();
+        lots.margin = _pending->margin();
+        lots.gap = _pending->getGap();
 
         lots.adjprice = NUMBERVAL(_pending->Adj());
         // elog::info("adj:", lots.adjpriceequity);

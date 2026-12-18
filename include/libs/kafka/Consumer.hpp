@@ -45,6 +45,7 @@
 #ifndef KAFKA_INC
 #define KAFKA_INC
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -83,10 +84,14 @@ namespace e2q {
 /**
  * https://github.com/confluentinc/librdkafka/blob/master/examples/rdkafka_example.cpp
  */
-inline volatile sig_atomic_t _kafka_run = 1;
+// _kafka_run. = true;.store(true, std::memory_order_release)
+inline std::atomic<bool> _kafka_run = true;
 inline bool exit_eof = false;
 
-inline void sigterm(int sig) { _kafka_run = 0; }
+inline void sigterm(int sig)
+{
+    _kafka_run.store(sig == 0, std::memory_order_release);
+}
 
 class KfEventCb : public RdKafka::EventCb {
 public:
@@ -95,7 +100,7 @@ public:
         switch (event.type()) {
             case RdKafka::Event::EVENT_ERROR:
                 if (event.fatal()) {
-                    _kafka_run = 0;
+                    _kafka_run.store(false, std::memory_order_release);
                 }
                 elog::bug("FATAL ERROR (", RdKafka::err2str(event.err()),
                           "): ", event.str(), " bokers:", _bokers,

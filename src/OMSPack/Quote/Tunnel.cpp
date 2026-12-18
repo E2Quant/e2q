@@ -58,6 +58,8 @@
 #include <sstream>
 #include <string>
 
+#include "E2LScript/ExternClazz.hpp"
+
 namespace e2q {
 
 /*
@@ -93,6 +95,10 @@ void Tunnel::handle(TradType tt)
     stream.exceptions(exceptionMask);
 
     std::size_t _symbol_id = 0;
+    if (FinFabr->_fix_symbols.count(_symbol_id) == 0) {
+        elog::bug("fix symbole is empty");
+        return;
+    }
     std::string sym_file = FinFabr->_fix_symbols.at(_symbol_id).symbol;
 
     std::string _path = _dir + "/" + sym_file + ".csv";
@@ -141,7 +147,7 @@ void Tunnel::handle(TradType tt)
             }
 
             m++;
-            if (m > trading_protocols) {
+            if (m >= trading_protocols) {
                 m = 0;
             }
         }

@@ -93,7 +93,7 @@ void Trigger::start()
  */
 void Trigger::emit()
 {
-    std::lock_guard<std::mutex> lk(cv_m);
+    //    std::lock_guard<std::mutex> lk(cv_m);
     cv.notify_all();
 
 } /* -----  end of function Trigger::emit  ----- */

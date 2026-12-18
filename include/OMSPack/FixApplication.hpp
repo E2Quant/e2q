@@ -302,13 +302,13 @@ private:
         FIX::Side side;                                                        \
         FIX::OrdType ordType;                                                  \
         FIX::OrderQty orderQty;                                                \
-        FIX::Price price;                                                      \
-        FIX::StopPx stopx;                                                     \
+        FIX::Price price(0);                                                   \
+        FIX::StopPx stopx(0);                                                  \
         FIX::ClOrdID clOrdID;                                                  \
         FIX::Account account;                                                  \
-        FIX::OrderID oid;                                                      \
-        FIX::ComplianceID quantId;                                             \
-        FIX::TradeDate tradeDate;                                              \
+        FIX::OrderID oid("");                                                  \
+        FIX::ComplianceID quantId("");                                         \
+        FIX::TradeDate tradeDate("");                                          \
         message.get(clOrdID);                                                  \
         message.get(symbol);                                                   \
         message.get(side);                                                     \

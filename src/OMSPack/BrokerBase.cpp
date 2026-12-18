@@ -48,9 +48,9 @@
 #include "E2L/E2LType.hpp"
 #include "E2LScript/ExternClazz.hpp"
 #include "Toolkit/Norm.hpp"
+#include "Toolkit/Util.hpp"
 #include "Toolkit/UtilTime.hpp"
 #include "Toolkit/eLog.hpp"
-#include "assembler/BaseType.hpp"
 namespace e2q {
 
 /*
@@ -106,17 +106,45 @@ void BrokerBase::DealCommission(const FIX::SessionID& sid, std::size_t ticket,
                   " order not found ticket:", ticket);
         return;
     }
-    if (_traders.at(sid).total_cash < dc) {
-        elog::bug("sid:", sid.getTargetCompID().getValue(), " total cash < ",
-                  dc);
-        return;
-    }
+
+    double balance = 0;
+    double credit = 0;
+    const char fmt[] =
+        "(SELECT id FROM fixsession WHERE targetcompid = '%s' "
+        "LIMIT 1)";
+
+    std::string sessionid =
+        elog::format(fmt, sid.getTargetCompID().getString().c_str());
+
+    std::string ticket_to_id = elog::format(
+        "(select id from trades where ticket='%zu'  limit 1)", ticket);
+
+    std::string ctime_sql = elog::format(
+        "(select ctime from trades where ticket='%zu'  limit 1)", ticket);
 
     {
         BasicLock _lock(_BMute);
-        _traders.at(sid).total_cash -= dc;
 
+        if (_traders.at(sid).total_cash < dc) {
+            elog::bug("sid:", sid.getTargetCompID().getValue(),
+                      " total cash:", _traders.at(sid).total_cash, "  < ", dc);
+
+            return;
+        }
+        _traders.at(sid).total_cash -= dc;
+        if (_traders.at(sid).total_cash < 0) {
+            elog::info("total_cash :", _traders.at(sid).total_cash);
+        }
         FinFabr->_all_total_cash -= dc;
+
+        balance = _traders.at(sid).total_cash;
+
+        for (auto it : _traders.at(sid).order_cash) {
+            if (it.second.report || it.second.margin == 0) {
+                continue;
+            }
+            credit += it.second.margin;
+        }
     }
 
     std::size_t idx = GlobalDBPtr->getId();
@@ -126,26 +154,7 @@ void BrokerBase::DealCommission(const FIX::SessionID& sid, std::size_t ticket,
         elog::bug("pgsql is null, idx:", idx);
         return;
     }
-    const char fmt[] =
-        "(SELECT id FROM fixsession WHERE targetcompid = '%s' "
-        "LIMIT 1)";
 
-    std::string sessionid =
-        elog::format(fmt, sid.getTargetCompID().getString().c_str());
-
-    std::string ticket_to_id = elog::format(
-        "(select id from trades where ticket='%ld'  limit 1)", ticket);
-
-    std::string ctime_sql = elog::format(
-        "(select ctime from trades where ticket='%ld'  limit 1)", ticket);
-    double balance = _traders.at(sid).total_cash;
-    double credit = 0;
-    for (auto it : _traders.at(sid).order_cash) {
-        if (it.second.report || it.second.margin == 0) {
-            continue;
-        }
-        credit += it.second.margin;
-    }
     credit += balance;
 
     gsql->insert_table("trade_report");
@@ -224,7 +233,7 @@ void BrokerBase::SettlInst(OrderLots& lots)
     const FIX::SessionID& sid = lots.owner;
     std::size_t ticket = lots.ticket;
     double price = lots.lastExecutedPrice;
-    long qty = lots.lastExecutedQuantity;
+    // long qty = lots.lastExecutedQuantity;
     bool isClose = lots.TradeTicket != 0;
 
     double margin = 0;
@@ -259,6 +268,9 @@ void BrokerBase::SettlInst(OrderLots& lots)
         if (status == FIX::OrdStatus_FILLED) {
             neet_equity = _traders.at(sid).order_cash.at(ticket).equity;
             _traders.at(sid).total_cash += neet_equity;
+            if (_traders.at(sid).total_cash < 0) {
+                elog::info("total_cash :", _traders.at(sid).total_cash);
+            }
 
             FinFabr->_all_total_cash += neet_equity;
 
@@ -287,19 +299,31 @@ void BrokerBase::SettlInst(OrderLots& lots)
 
             if (FinFabr->_tif == e2::TimeInForce::tif_day) {
                 if (neet_equity > margin) {
-                    double _price = NUMBERVAL(price);
                     std::string cont = elog::format(
-                        " price: %.2f, margin: %.2f,neet equity:%.2f", _price,
+                        " price: %.2f, margin: %.2f,neet equity:%.2f", price,
                         margin, neet_equity);
                     elog::bug(" settl error ticket:", ticket, cont,
-                              " qty:", qty);
+                              " qty:", lots.gap);
                     return;
                 }
+            }
+            if (neet_equity > margin) {
+                std::string cont = elog::format(
+                    " price: %.2f, margin: %.2f,neet equity:%.2f, lots amount: "
+                    "%.2f margin:%.2f",
+                    price, margin, neet_equity, lots.trade_amount, lots.margin);
+                elog::bug(" settl error ticket:", ticket, cont,
+                          " qty:", lots.gap);
             }
 
             _traders.at(sid).order_cash.at(ticket).margin = neet_equity;
 
             _traders.at(sid).total_cash += (margin - neet_equity);
+            if (_traders.at(sid).total_cash < 0) {
+                elog::info("total_cash :", _traders.at(sid).total_cash,
+                           " ticket:", ticket, " margin:", margin,
+                           " neet:", neet_equity);
+            }
 
             FinFabr->_all_total_cash += (margin - neet_equity);
             FinFabr->_all_margin -= (margin - neet_equity);
@@ -340,6 +364,9 @@ void BrokerBase::freeMargin(const FIX::SessionID& sid, std::size_t ticket,
         _traders.at(sid).order_cash.at(ticket) = {0, 0};
 
         _traders.at(sid).total_cash += _margin;
+        if (_traders.at(sid).total_cash < 0) {
+            elog::info("total_cash :", _traders.at(sid).total_cash);
+        }
 
         FinFabr->_all_total_cash += _margin;
         FinFabr->_all_margin -= _margin;
@@ -351,6 +378,9 @@ void BrokerBase::freeMargin(const FIX::SessionID& sid, std::size_t ticket,
         _traders.at(sid).order_cash.at(ticket).margin -= margin;
 
         _traders.at(sid).total_cash += margin;
+        if (_traders.at(sid).total_cash < 0) {
+            elog::info("total_cash :", _traders.at(sid).total_cash);
+        }
 
         FinFabr->_all_total_cash += margin;
         FinFabr->_all_margin -= margin;
@@ -371,26 +401,26 @@ void BrokerBase::freeMargin(const FIX::SessionID& sid, std::size_t ticket,
  *
  * ============================================
  */
-bool BrokerBase::Margin(const FIX::SessionID& sid, std::size_t ticket,
+void BrokerBase::Margin(const FIX::SessionID& sid, std::size_t ticket,
                         double margin, long qty)
 {
-    bool ret = false;
+    //  bool ret = false;
     if (FinFabr->_sim == e2::SettleInstMode::_observer) {
-        return ret;
+        return;
     }
     if (_traders.count(sid) == 0 || margin <= 0) {
-        return ret;
+        return;
     }
+
+    BasicLock _lock(_BMute);
+
     if (_traders.at(sid).total_cash < margin) {
         std::string fmt =
             elog::format("total: %.2f, margin:%.2f,  ticket:%ld",
                          _traders.at(sid).total_cash, margin, ticket);
         elog::bug(fmt);
-        return ret;
+        return;
     }
-
-    BasicLock _lock(_BMute);
-
     if (_traders.at(sid).order_cash.count(ticket) == 1) {
         _traders.at(sid).order_cash.at(ticket).margin += margin;
     }
@@ -406,10 +436,14 @@ bool BrokerBase::Margin(const FIX::SessionID& sid, std::size_t ticket,
 
     _traders.at(sid).total_cash -= margin;
 
+    if (_traders.at(sid).total_cash < 0) {
+        elog::info("total_cash :", _traders.at(sid).total_cash);
+    }
+
     FinFabr->_all_total_cash -= margin;
     FinFabr->_all_margin += margin;
-
-    return ret;
+    // ret = true;
+    // return ret;
 } /* -----  end of function BrokerBase::Margin  ----- */
 
 /*
@@ -437,6 +471,8 @@ double BrokerBase::CheckMargin(const FIX::SessionID& id, double price, long qty)
     }
 
     double margin = FinFabr->equity(price, qty);
+
+    BasicLock _lock(_BMute);
 
     if (_traders.at(id).total_cash < margin) {
         std::string erro =
@@ -479,7 +515,7 @@ double BrokerBase::traders(const FIX::SessionID& id, double cash)
         _traders.at(id).total_cash += cash;
         fix_id = _traders.at(id).fix_id;
 
-        elog::echo("total_cash:", _traders.at(id).total_cash);
+        // elog::echo("total_cash:", _traders.at(id).total_cash);
 
         gsql->update_table("account");
         std::string inc = " balance + " + std::to_string(cash);
@@ -496,16 +532,15 @@ double BrokerBase::traders(const FIX::SessionID& id, double cash)
         // 初始化资金
         std::string compid = id.getTargetCompID().getValue();
 
-        std::string sql = "SELECT id from fixsession WHERE targetcompid='" +
-                          compid + "' LIMIT 1; ";
+        std::string sql = elog::format(
+            "SELECT id from fixsession WHERE targetcompid='%s' LIMIT 1; ",
+            compid.c_str());
 
         bool r = SelectSQL(gsql, sql);
 
         if (r && gsql->tuple_size() > 0) {
             gsql->OneHead(&field, &val);
-            if (val != nullptr) {
-                fix_id = std::stoi(val);
-            }
+            fix_id = parse_int(val);
         }
 
         if (fix_id == 0) {
@@ -526,9 +561,7 @@ double BrokerBase::traders(const FIX::SessionID& id, double cash)
         if (r && gsql->tuple_size() > 0) {
             // 使用已存在的账号来交易
             gsql->OneHead(&field, &val);
-            if (val != nullptr) {
-                ti.total_cash = atol(val);
-            }
+            ti.total_cash = parse_int(val);
         }
         else {
             UtilTime ut;
@@ -582,7 +615,11 @@ void BrokerBase::trade_report(OrderLots& lots)
     double credit = 0;
     bool isClose = lots.TradeTicket != 0;
     int side = e2::Side::os_Buy;
-
+    if (_traders.count(sid) == 0 ||
+        _traders.at(sid).order_cash.count(ticket) == 0) {
+        elog::bug("trader not found sid or not found ticket:", ticket);
+        return;
+    }
     // 记录单个 quantid 的 margin
     margin = _traders.at(sid).order_cash.at(ticket).equity;
     // elog::info("margin:", _traders.at(sid).order_cash.at(ticket).margin);
@@ -681,6 +718,9 @@ void BrokerBase::AddExdrCash(SeqType ticket, double cash, std::size_t ctime)
                 FinFabr->exdr_cash(it.second.order_cash.at(ticket).qty, cash);
 
             _traders.at(it.first).total_cash += all_cash;
+            if (_traders.at(it.first).total_cash < 0) {
+                elog::info("total_cash :", _traders.at(it.first).total_cash);
+            }
 
             FinFabr->_all_total_cash += all_cash;
 
@@ -804,6 +844,8 @@ void BrokerBase::CloseSession(const FIX::SessionID& sid)
     }
 
     GlobalDBPtr->release(idx);
+
+    BasicLock _lock(_BMute);
 
     if (_traders.count(sid) == 1) {
         _traders.erase(sid);

@@ -55,6 +55,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -204,9 +205,26 @@ typedef enum OHLC_T OHLC_T;
 
 /**
  *  lock
+ *   互斥体
  */
 
 using BasicLock = std::lock_guard<std::mutex>;
+
+/**
+ * map 之类的使用
+ */
+using ShareMute = std::shared_mutex;
+/**
+ * 读操作：共享锁
+ */
+
+using BasicShareLock = std::shared_lock<ShareMute>;
+/**
+ *  lock
+ *  写操作：独占锁
+ */
+
+using BasicShareUnlock = std::unique_lock<ShareMute>;
 
 /**
  * sig id
@@ -425,11 +443,19 @@ struct __Shares {
 typedef struct __Shares MShares;
 
 struct __ExRD {
+    __ExRD()
+    {
+        _extype = ExType::_right;
+        _mshare._Outstandend = 0;
+        _mshare._Outstanding = 0;
+        _mshare._MarketCapend = 0;
+        _mshare._MarketCaping = 0;
+    }
     float _split = 0;        // ETF 类的拆分
     float _cash = 0;         // cash dividend 分红
     std::size_t _share = 0;  // 送转股
     ExType _extype;          // category
-    MShares _mshare;
+    MShares _mshare{0};
     e2::Int_e _ymd = 0;  // 20070626 ->  yyyymmdd
 }; /* ----------  end of struct __ExRD  ---------- */
 
@@ -459,6 +485,97 @@ struct __FixSymbolType {
 }; /* ----------  end of struct __FixSymbolType  ---------- */
 
 typedef struct __FixSymbolType FixSymbolType;
+
+/*
+ * ================================
+ *        Class:  SharedMap
+ *  Description:
+ * ================================
+ */
+template <typename K, typename V, typename Compare = std::less<K>,
+          typename Alloc = std::allocator<std::pair<const K, V>>>
+class SharedMap {
+    mutable std::shared_mutex mtx_;
+    std::map<K, V, Compare, Alloc> data_;  // ⭐ 底层还是 std::map
+
+public:
+    // 沿用 std::map 的类型别名，兼容泛型代码
+    using key_type = typename std::map<K, V, Compare, Alloc>::key_type;
+    using mapped_type = typename std::map<K, V, Compare, Alloc>::mapped_type;
+    using value_type = typename std::map<K, V, Compare, Alloc>::value_type;
+    using size_type = typename std::map<K, V, Compare, Alloc>::size_type;
+    using iterator = typename std::map<K, V, Compare, Alloc>::iterator;
+    using const_iterator =
+        typename std::map<K, V, Compare, Alloc>::const_iterator;
+
+    // ===== 写操作：独占锁 =====
+    V& operator[](const K& k)
+    {
+        std::unique_lock lock(mtx_);
+        return data_[k];
+    }
+    V& at(const K& k)
+    {
+        std::unique_lock lock(mtx_);
+        return data_.at(k);
+    }
+    void insert(const value_type& v)
+    {
+        std::unique_lock lock(mtx_);
+        data_.insert(v);
+    }
+    template <typename... Args>
+    auto emplace(Args&&... args)
+    {
+        std::unique_lock lock(mtx_);
+        return data_.emplace(std::forward<Args>(args)...);
+    }
+    size_type erase(const K& k)
+    {
+        std::unique_lock lock(mtx_);
+        return data_.erase(k);
+    }
+
+    // ===== 读操作：共享锁 =====
+    bool contains(const K& k) const
+    {
+        std::shared_lock lock(mtx_);
+        return data_.find(k) != data_.end();
+    }
+    size_type count(const K& k) const
+    {
+        std::shared_lock lock(mtx_);
+        return data_.count(k);
+    }
+    size_type size() const
+    {
+        std::shared_lock lock(mtx_);
+        return data_.size();
+    }
+    bool empty() const
+    {
+        std::shared_lock lock(mtx_);
+        return data_.empty();
+    }
+    template <typename Fn>
+    void for_each(Fn&& fn) const
+    {
+        std::shared_lock lock(mtx_);
+        bool ret = true;
+        for (const auto& kv : data_) {
+            ret = fn(kv.first, kv.second);
+            if (ret == false) {
+                break;
+            }
+        }
+    }
+
+    const std::map<K, V>& snapshot() const
+    {
+        std::shared_lock lock(mtx_);
+        return data_;
+    }
+};
 
 struct __MarketInfo {
     // 版本ID
@@ -493,7 +610,7 @@ struct __MarketInfo {
     }
 
     // e2l cfi code,  std::string data current stock code
-    std::map<int, FixSymbolType> _fix_symbols;  // fix full symbols
+    SharedMap<int, FixSymbolType> _fix_symbols;  // fix full symbols
 
     std::string _fix_cfg;               //  cfg path
     std::vector<TradeTime> _tradetime;  // trade time
@@ -556,7 +673,7 @@ typedef struct __OrderInfo OrderInfo;
 // Order No. {cl0id, OrderInfo}
 typedef std::map<std::string, OrderInfo> OrderInfoMap;
 // Order No. {ticket, cl0id}
-typedef std::map<e2::Int_e, std::string> OrderTicketMap;
+typedef SharedMap<e2::Int_e, std::string> OrderTicketMap;
 
 #define IDSymbol(id) \
     do {             \
@@ -590,11 +707,11 @@ struct __FinancialInstrument : public MarketInfo {
      */
 
     // e2::Int_e quantId = 0;    // quantId for thread id
-    std::map<e2::Int_e, OrderInfoMap> _OrderIds;
+    SharedMap<e2::Int_e, OrderInfoMap> _OrderIds;
     OrderTicketMap _OrderTicket;
     AnalyDict _analy;
     // thread_id { first: uuid, second :thread numter}
-    std::map<std::thread::id, std::pair<e2::Int_e, std::size_t>>
+    SharedMap<std::thread::id, std::pair<e2::Int_e, std::size_t>>
         _quantId;  // ea id
 
     bool _onOpen = false;  // bar on open ,默认不处理
@@ -654,8 +771,10 @@ struct __FinancialFabricate : public MarketInfo {
 
     long effectQty(double price, double margin)
     {
-        double _price = NUMBERVAL(price);
-        double qty = margin / (_price * _lot_and_share);
+        if (price == 0) {
+            return 0;
+        }
+        double qty = margin / (price * _lot_and_share);
         return std::floor(qty);
     }
 
@@ -692,7 +811,7 @@ struct __FinancialFabricate : public MarketInfo {
     std::vector<AnalyDict> AnalyDictList;
 
     // 实时的价格 {symbol,  array}
-    std::map<size_t, std::array<SeqType, trading_protocols>> _stock;
+    SharedMap<size_t, std::array<SeqType, trading_protocols>> _stock;
 
     /**
      * 撮合的时间，主要是回测
@@ -708,7 +827,7 @@ struct __FinancialFabricate : public MarketInfo {
     /**
      * exdr ticket -> qty, in order match use
      */
-    std::map<SeqType, double> _exdr_qty;
+    SharedMap<SeqType, double> _exdr_qty;
 
     OnlyEA _fix_symbol_only_for_ea = OnlyEA::FORANLYONE;
 
@@ -807,7 +926,9 @@ public:
     const std::string b64decode(const void* data, const size_t& len)
     {
         if (len == 0) return "";
-
+        if (len % 4 != 1) {
+            return "";
+        }
         unsigned char* p = (unsigned char*)data;
         size_t j = 0, pad1 = len % 4 || p[len - 1] == '=',
                pad2 = pad1 && (len % 4 > 2 || p[len - 2] != '=');

@@ -48,6 +48,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -118,6 +119,8 @@ void KfConsumeCb::SymbolInit(const char* p, int sz)
 
     stock_len--;
     memcpy(&sinit.Stock, p, stock_len);
+    sinit.Stock[stock_len] = '\0';
+
     idx += stock_len;
 
     idx += parse_uint_t(p + idx, sinit.CfiCode);
@@ -163,8 +166,8 @@ void KfConsumeCb::SymbolInit(const char* p, int sz)
         /**
          * 给目前已登录的，如果后来登录的就下次优化再说吧
          */
-        for (auto it = SessionSymList.begin(); it != SessionSymList.end();
-             it++) {
+        for (auto it = SessionSymList.snapshot().begin();
+             it != SessionSymList.snapshot().end(); it++) {
             // FixGuard
             MassQuote(it->first);
         }
@@ -212,6 +215,8 @@ void KfConsumeCb::MarketIng(const char* p, int sz)
 
     stock_len--;
     memcpy(&mdoi.Stock, p + idx, stock_len);
+    mdoi.Stock[stock_len] = '\0';
+
     idx += stock_len;
 
     idx += parse_uint_t(p + idx, mdoi.CfiCode);
@@ -271,7 +276,8 @@ void KfConsumeCb::MarketIng(const char* p, int sz)
     // 这种情况下，只发有这个 code 的 session
     // }
     // else {
-    for (auto it = SessionSymList.begin(); it != SessionSymList.end(); it++) {
+    for (auto it = SessionSymList.snapshot().begin();
+         it != SessionSymList.snapshot().end(); it++) {
         if (mdoi.action == DoIAction::LIST) {
             if (it->second.empty()) {
                 // 这个情况可能是新的账号在上市新股票前登录的
@@ -317,7 +323,12 @@ void KfConsumeCb::MarketIng(const char* p, int sz)
 void KfConsumeCb::DealMatchMsg(const char* ptr, int sz, int64_t offset)
 {
     DealMatchMessage dmm;
-    int isOk = dmm.dmm(ptr, sz);
+    std::size_t mlen = dmm.mtmLen() - 1;
+    if (sz <= (int)mlen) {
+        elog::bug("dmm size:", mlen, " ptr size:", sz);
+        return;
+    }
+    int isOk = dmm.dmm(ptr);
 
     if (isOk != 0) {
         return;
@@ -326,29 +337,30 @@ void KfConsumeCb::DealMatchMsg(const char* ptr, int sz, int64_t offset)
     if (_DealCall != nullptr) {
         _DealCall(dmm);
     }
+#ifdef DEBUG
     else {
-        // bprinter::TablePrinter tp(&std::cout);
-        // tp.AddColumn("stock", 20);
-        // tp.AddColumn("side", 10);
-        // tp.AddColumn("dprice", 10);
-        // tp.AddColumn("dqty", 10);
-        // tp.AddColumn("commission", 10);
-        // tp.AddColumn("tamount", 10);
-        // tp.AddColumn("tdate", 10);
-        // tp.AddColumn("ttime", 10);
-        // tp.AddColumn("unix_time", 10);
-        // tp.AddColumn("ticket", 10);
-        // tp.AddColumn("unique_size", 10);
-        // tp.AddColumn("unique_id", 20);
+        bprinter::TablePrinter tp(&std::cout);
+        tp.AddColumn("stock", 20);
+        tp.AddColumn("side", 10);
+        tp.AddColumn("dprice", 10);
+        tp.AddColumn("dqty", 10);
+        tp.AddColumn("commission", 10);
+        tp.AddColumn("tamount", 10);
+        tp.AddColumn("tdate", 10);
+        tp.AddColumn("ttime", 10);
+        tp.AddColumn("unix_time", 10);
+        tp.AddColumn("ticket", 10);
+        tp.AddColumn("unique_size", 10);
+        tp.AddColumn("unique_id", 20);
 
-        // tp.PrintHeader();
-        // tp << dmm.stock << dmm.side << dmm.dprice << dmm.dqty <<
-        // dmm.commission
-        //    << dmm.tamount << dmm.tdate << dmm.ttime << dmm.unix_time
-        //    << dmm.ticket << dmm.unique_size << dmm.unique_id;
-        // tp.PrintFooter();
+        tp.PrintHeader();
+        tp << dmm.stock << dmm.side << dmm.dprice << dmm.dqty << dmm.commission
+           << dmm.tamount << dmm.tdate << dmm.ttime << dmm.unix_time
+           << dmm.ticket << dmm.unique_size << dmm.unique_id;
+        tp.PrintFooter();
         elog::bug("deal call");
     }
+#endif
 
 } /* -----  end of function KfConsumeCb::DealMatchMsg  ----- */
 /*
@@ -464,12 +476,20 @@ void KfConsumeCb::SymbolExrd(const char* p, int sz)
         elog::format("%d%02d%02d", saxm.year, saxm.month, saxm.day);
 
     ExRD node;
-    node._ymd = atoll(ymd.c_str());
+    node._ymd = parse_int64(ymd.c_str());
     node._extype = (ExType)saxm.category;
 
-    saxm.fenhong /= saxm.uint;
-    saxm.songzhuangu /= saxm.uint;
-    saxm.split /= saxm.uint;
+    if (saxm.uint > 0) {
+        if (saxm.fenhong > 0) {
+            saxm.fenhong /= saxm.uint;
+        }
+        if (saxm.songzhuangu > 0) {
+            saxm.songzhuangu /= saxm.uint;
+        }
+        if (saxm.split > 0) {
+            saxm.split /= saxm.uint;
+        }
+    }
 
     double cash = NUMBERVAL(saxm.fenhong);
     double shares = NUMBERVAL(saxm.songzhuangu);
@@ -584,7 +604,7 @@ void KfConsumeCb::SymbolExrd(const char* p, int sz)
                 }
 
                 if (field != nullptr) {
-                    ticket = std::stol(val);
+                    ticket = parse_int64(val);
                     tickets.push_back(ticket);
                     GlobalMatcher->ExdrChange(saxm.CfiCode, ticket, cash,
                                               splits, exrd_time);
@@ -595,9 +615,13 @@ void KfConsumeCb::SymbolExrd(const char* p, int sz)
     GlobalDBPtr->release(gidx);
 
     // 分红的时候，当前卖出去也有，或者以后再优化
-    for (auto it = SessionSymList.begin(); it != SessionSymList.end(); it++) {
-        QuoteStatusReport(it->first, node, saxm.CfiCode, tickets);
-    }
+
+    auto fun = [this, &node, &saxm, &tickets](FIX::SessionID sid,
+                                              std::vector<std::size_t> v) {
+        QuoteStatusReport(sid, node, saxm.CfiCode, tickets);
+        return true;
+    };  // -----  end lambda  -----
+    SessionSymList.for_each(fun);
 
     // 在这儿也可以设置一下
     e2q::FinFabr->_enable_exrd = e2::Bool::B_TRUE;
@@ -631,7 +655,8 @@ void KfConsumeCb::StatusOrder(bool b)
 
     FIX44::OrderStatusRequest osr(cl0id, side);
 
-    for (auto it = SessionSymList.begin(); it != SessionSymList.end(); it++) {
+    for (auto it = SessionSymList.snapshot().begin();
+         it != SessionSymList.snapshot().end(); it++) {
         try {
             FIX::Session::sendToTarget(osr, it->first);
         }
@@ -658,7 +683,7 @@ void KfConsumeCb::StatusOrder(bool b)
  */
 void KfConsumeCb::ExitOrder()
 {
-    _kafka_run = 0;
+    _kafka_run.store(false, std::memory_order_release);
 } /* -----  end of function KfConsumeCb::ExitOrder  ----- */
 
 /*
@@ -704,6 +729,12 @@ void KfConsumeCb::Header(const RdKafka::Headers* headers)
  */
 void KfConsumeCb::Events(const char* p, int sz, int64_t now_offset)
 {
+    if (p == nullptr) {
+        elog::bug("p == nullptr or sz <= 0! error:");
+
+        return;
+    }
+
     switch (*p) {
         case e2l_pro_t::INIT:
             SymbolInit(p + 1, sz);
@@ -819,13 +850,21 @@ void KfConsumeCb::QuoteStatusReport(const FIX::SessionID& session, ExRD node,
  */
 void KfConsumeCb::CustomMsg(const char* ptr, int sz, int64_t moffset)
 {
-    PushGCM(ptr, sz);
+    CustomMessage cmsg;
+    std::size_t mlen = cmsg.mtmLen();
+    if (sz <= (int)mlen) {
+        elog::bug("custom msg size:", mlen, " ptr size:", sz);
+        return;
+    }
+
+    PushGCM(ptr, cmsg, sz);
 
     FixGuard fix;
     Base64 base64;
     std::string msg = base64.b64encode(ptr, sz);
 
-    for (auto it = SessionSymList.begin(); it != SessionSymList.end(); it++) {
+    for (auto it = SessionSymList.snapshot().begin();
+         it != SessionSymList.snapshot().end(); it++) {
         fix.CustemRequest(it->first, msg, sz);
     }
 
@@ -853,6 +892,8 @@ void KfConsumeCb::TicketMsg(const char* ptr, int sz, int64_t moffset)
 
     int isOk = mtm.mtm(ptr);
     if (isOk > 0) {
+        elog::bug("isOk:", isOk);
+
         return;
     }
     // if (mtm.Aligned == Aligned_t::PULL) {
@@ -952,12 +993,14 @@ void KafkaFeed::handle(TradType tradcall)
     }
 
     std::string errstr;
-    int32_t partition = RdKafka::Topic::PARTITION_UA;
+    int32_t partition = 0;
     /**
+     *RdKafka::Topic::OFFSET_BEGINNING
+     *RdKafka::Topic::PARTITION_UA
      * kafka-topics.sh --describe	Partition: 0
      *
      */
-    partition = 0;
+
     // --from-beginning
     int64_t start_offset = RdKafka::Topic::OFFSET_END;
 
@@ -1056,13 +1099,13 @@ void KafkaFeed::handle(TradType tradcall)
      * Consume messages
      */
     int timeout_ms = 1000;
-    while (_kafka_run) {
+    while (_kafka_run.load(std::memory_order_acquire)) {
         consumer->consume_callback(topic, partition, timeout_ms, &ex_consume_cb,
                                    &use_ccb);
         consumer->poll(0);
-        // RdKafka::Message *msg = consumer->consume(topic, partition,
-        // timeout_ms); ex_consume_cb.msg_consume(msg, nullptr); delete msg;
-        // consumer->poll(FinFabr->_offer_time);
+        //  RdKafka::Message *msg = consumer->consume(topic, partition,
+        //  timeout_ms); ex_consume_cb.msg_consume(msg, nullptr); delete msg;
+        //  consumer->poll(FinFabr->_offer_time);
     }
 
     /*

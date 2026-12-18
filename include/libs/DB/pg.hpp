@@ -245,6 +245,7 @@ public:
         return ret;
     }
     void pgbegin() { PQexec(_conn, "BEGIN"); }
+    void pgRollback() { PQexec(_conn, "ROLLBACK"); }
     void pgConstraints() { PQexec(_conn, "SET CONSTRAINTS ALL DEFERRED;"); };
     void pgcommit() { PQexec(_conn, "COMMIT"); }
 

@@ -46,6 +46,7 @@
 #include "E2LScript/e2lLead.hpp"
 #include "E2LScript/foreign.hpp"
 #include "Toolkit/Norm.hpp"
+#include "Toolkit/Util.hpp"
 #include "Toolkit/UtilTime.hpp"
 #include "assembler/BaseType.hpp"
 namespace e2l {
@@ -63,7 +64,7 @@ namespace e2l {
  */
 e2::Int_e TimeCurrent()
 {
-    return e2q::ticket_now;
+    return e2q::ticket_now.load(std::memory_order_acquire);
 } /* -----  end of function TimeCurrent  ----- */
 
 /*
@@ -109,7 +110,7 @@ e2::Int_e fmtDate(e2::Int_e now, const char* fmt)
     e2::Int_e y = 0;
     e2q::UtilTime ut;
     std::string ys = ut.millitostr(now, fmt);
-    y = atoi(ys.c_str());
+    y = parse_int(ys.c_str());
     return VALNUMBER(y);
 }
 

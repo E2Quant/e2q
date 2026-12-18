@@ -80,8 +80,8 @@ public:
     void InitSequence();
     SeqType sequence(const FIX::SessionID&, e2::Side);
 
-    std::vector<OrderLots> matcher(std::string symbol, e2::Int_e now,
-                                   e2::Int_e price, e2::Int_e adjprice);
+    int matcher(std::vector<OrderLots>&, std::string symbol, e2::Int_e now,
+                e2::Int_e price, e2::Int_e adjprice);
 
     bool insert(OrderItem*);
     void display();
@@ -95,7 +95,7 @@ public:
     //    void SettlInst(OrderLots &);
 
     void freeMargin(const FIX::SessionID&, std::size_t, double);
-    bool Margin(const FIX::SessionID&, std::size_t, double, long qty);
+    void Margin(const FIX::SessionID&, std::size_t, double, long qty);
     double CheckMargin(const FIX::SessionID&, double, long);
     double traders(const FIX::SessionID&, double);
 
@@ -145,6 +145,9 @@ private:
     std::map<std::size_t, double> _rd_commission;
 
     std::map<std::size_t, long> _rd_qty;
+    using BMute = BasicLock::mutex_type;
+    mutable BMute _BMute;
+
 }; /* -----  end of class TraderAlgorithms  ----- */
 
 }  // namespace e2q

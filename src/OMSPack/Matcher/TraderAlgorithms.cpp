@@ -81,9 +81,7 @@ void TraderAlgorithms::InitSequence()
     bool r = SelectSQL(gsql, sql);
     if (r && gsql->tuple_size() > 0) {
         gsql->OneHead(&field, &val);
-        if (val != nullptr) {
-            last_ticket = atol(val);
-        }
+        last_ticket = parse_int(val);
     }
     GlobalDBPtr->release(idx);
 
@@ -130,9 +128,9 @@ SeqType TraderAlgorithms::sequence(const FIX::SessionID& sid, e2::Side)
  *
  * ============================================
  */
-std::vector<OrderLots> TraderAlgorithms::matcher(std::string symbol,
-                                                 e2::Int_e now, e2::Int_e price,
-                                                 e2::Int_e adjprice)
+int TraderAlgorithms::matcher(std::vector<OrderLots>& retLots,
+                              std::string symbol, e2::Int_e now,
+                              e2::Int_e price, e2::Int_e adjprice)
 {
     // T+1 ...
     std::size_t mod_time = 86400;
@@ -141,12 +139,12 @@ std::vector<OrderLots> TraderAlgorithms::matcher(std::string symbol,
     e2::Int_e adj_now = adjprice;
     e2::Int_e market_price = price;
     mpType PreData;
-    std::vector<OrderLots> retLots;
+    // std::vector<OrderLots> retLots;
 
     std::size_t len = _orderMatcher->OrderSizes();
     if (len == 0) {
         // elog::bug("symbole order matcher is empty:", symbol);
-        return retLots;
+        return -1;
     }
     if (FinFabr->_match_trigger == e2::Bool::B_FALSE) {
         _symbol_market_price.init(symbol);
@@ -165,7 +163,7 @@ std::vector<OrderLots> TraderAlgorithms::matcher(std::string symbol,
 
                 _symbol_market_price.set(symbol, PreData);
 
-                return retLots;
+                return -1;
             }
 
             if (startTime == PreData.PreTime) {
@@ -174,7 +172,7 @@ std::vector<OrderLots> TraderAlgorithms::matcher(std::string symbol,
 
                 _symbol_market_price.set(symbol, PreData);
 
-                return retLots;
+                return -1;
             }
 
             if (FinFabr->_ME == e2::MatchEvent::ME_Close) {
@@ -211,9 +209,11 @@ std::vector<OrderLots> TraderAlgorithms::matcher(std::string symbol,
             }
         }
 
-        _rd_qty.erase(it);
+        {
+            BasicLock _lock(_BMute);
+            _rd_qty.erase(it);
+        }
     }
-
     _orderMatcher->match(symbol, orders, market_price, adj_now, now);
 
     while (orders.size() > 0) {
@@ -247,11 +247,14 @@ std::vector<OrderLots> TraderAlgorithms::matcher(std::string symbol,
 
             ol.commission = defDealCommission(ol.price, ol.quantity);
 
-            if (_rd_commission.count(ol.ticket) == 1) {
-                ol.commission = _rd_commission.at(ol.ticket);
-                _rd_commission.erase(ol.ticket);
-            }
+            {
+                BasicLock _lock(_BMute);
 
+                if (_rd_commission.count(ol.ticket) == 1) {
+                    ol.commission = _rd_commission.at(ol.ticket);
+                    _rd_commission.erase(ol.ticket);
+                }
+            }
             // commission + order_swap_fee;
             ol.commission += ol.order_swap_fee;
 
@@ -273,7 +276,7 @@ std::vector<OrderLots> TraderAlgorithms::matcher(std::string symbol,
         PreData.PreAdjPrice = adjprice;
         _symbol_market_price.set(symbol, PreData);
     }
-    return retLots;
+    return 0;
 } /* -----  end of function TraderAlgorithms::matcher  ----- */
 
 /*
@@ -327,7 +330,7 @@ e2::Int_e TraderAlgorithms::CheckClose(SeqType ticket,
         elog::bug(" null found, tick:", ticket, " sym:", symbol);
         return 0;
     }
-    if (oi->Pending()->isClosed()) {
+    if (oi->Pending()->isClosed() || FinFabr->_stock.count(0) == 0) {
         elog::bug("ticket:", ticket, " symbol:", symbol,
                   " oi ticket:", oi->Pending()->getTicket(),
                   " oi sym:", oi->getSymbol(),
@@ -349,7 +352,8 @@ e2::Int_e TraderAlgorithms::CheckClose(SeqType ticket,
             // T+1
             // 当前买入的订单不能当天卖出
             if (ctime > startTime) {
-                return 0;
+                elog::info("ctime:", ctime, " > startTime:", startTime);
+                return -1;
             }
 
             break;
@@ -457,10 +461,10 @@ void TraderAlgorithms::freeMargin(const FIX::SessionID& sid, std::size_t ticket,
  *
  * ============================================
  */
-bool TraderAlgorithms::Margin(const FIX::SessionID& sid, std::size_t ticket,
+void TraderAlgorithms::Margin(const FIX::SessionID& sid, std::size_t ticket,
                               double margin, long qty)
 {
-    return _broker.Margin(sid, ticket, margin, qty);
+    _broker.Margin(sid, ticket, margin, qty);
 } /* -----  end of function TraderAlgorithms::Margin  ----- */
 
 /*
@@ -552,6 +556,8 @@ void TraderAlgorithms::DealMatchMsg(DealMatchMessage& dmm)
  */
 void TraderAlgorithms::RecordDealCommission(std::size_t ticket, double dc)
 {
+    BasicLock _lock(_BMute);
+
     if (_rd_commission.count(ticket) == 0) {
         _rd_commission.insert({ticket, dc});
     }
@@ -574,12 +580,15 @@ void TraderAlgorithms::RecordDealCommission(std::size_t ticket, double dc)
  */
 void TraderAlgorithms::matcher_qty(SeqType ticket, long qty)
 {
+    BasicLock _lock(_BMute);
+
     if (_rd_qty.count(ticket) == 0) {
         _rd_qty.insert({ticket, qty});
     }
     else {
         elog::info("ticket:", ticket, " qty:", qty);
     }
+
 } /* -----  end of function TraderAlgorighms::matcher_qty  ----- */
 /*
  * ===  FUNCTION  =============================

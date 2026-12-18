@@ -70,6 +70,11 @@ bool Market::insert(OrderItem* order)
         elog::bug("order pending is nullptr!");
         return false;
     }
+
+    std::size_t ticket = order->Pending()->getTicket();
+    if (MapOrder.count(ticket) == 1) {
+        return false;
+    }
     if (order->getSide() == e2::Side::os_Buy) {
         _bidOrders.insert(order->Pending());
     }
@@ -77,7 +82,7 @@ bool Market::insert(OrderItem* order)
         _askOrders.insert(order->Pending());
     }
 
-    MapOrder.insert({order->Pending()->getTicket(), order});
+    MapOrder.insert({ticket, order});
 
     return true;
 }
@@ -117,7 +122,8 @@ void Market::erase(OrderItem* order)
 std::size_t Market::length()
 {
     std::size_t len = _bidOrders.size();
-    len = _askOrders.size();
+    // len = _askOrders.size();
+
     return len;
 } /* -----  end of function Market::length  ----- */
 
@@ -173,6 +179,7 @@ bool Market::match(std::queue<OrderLots>& Lots, e2::Int_e mprice,
     long quantity = 0;  // 有效值
     long ask_qty = 0;
     long bid_qty = 0;
+    long gap = 0;
     double price = 0;
     bool lot_ticket = false;
 
@@ -244,6 +251,8 @@ bool Market::match(std::queue<OrderLots>& Lots, e2::Int_e mprice,
             break;
         }
         quantity = 0;
+
+        // 检查是否有外部撮合的最终 qty
         if (spread_ask->qtyAtive() > 0) {
             quantity = spread_ask->qtyAtive();
         }
@@ -255,12 +264,27 @@ bool Market::match(std::queue<OrderLots>& Lots, e2::Int_e mprice,
             ask_qty = spread_ask->getLeavesQty();
             quantity = min(bid_qty, ask_qty);
         }
+        if (quantity == 0) {
+            elog::bug("quantity min == 0");
+            break;
+        }
 
         spread_ask->Adj(adj_price);
         spread_bid->Adj(adj_price);
 
         ask_qty = spread_ask->execute(price, quantity);
         bid_qty = spread_bid->execute(price, quantity);
+
+        gap = spread_ask->getGap();
+        if (gap > 0) {
+            spread_bid->setGap(gap);
+            spread_ask->setGap(gap);
+        }
+        gap = spread_bid->getGap();
+        if (gap > 0) {
+            spread_ask->setGap(gap);
+            spread_bid->setGap(gap);
+        }
 
         if (!spread_ask->isBot()) {
             Lots.push(make(spread_ask->getTicket()));

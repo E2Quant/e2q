@@ -98,7 +98,9 @@ void Analyzers::run(OrderInfo info, SeqType atime)
 void Analyzers::equity()
 {
     SeqType equity = Mul(_cumqty, _current_price) - Mul(_qty, _price);
-
+    if (equity == 0) {
+        return;
+    }
     if (equity > FixPtr->_analy.EquityPeak) {
         FixPtr->_analy.EquityPeak = equity;
     }

@@ -257,7 +257,11 @@ e2::Int_e ExDividendDate(e2::Int_e cfi, e2::Int_e idx)
     FIN_FABR_IS_NULL_RETURN();
 
     std::size_t _idx = NUMBERVAL(idx);
-    if (_idx > e2q::FinFabr->_exrd.at(cfi).size()) {
+    if (e2q::FinFabr->_exrd.count(cfi) == 0) {
+        return ret;
+    }
+    std::size_t esize = e2q::FinFabr->_exrd.at(cfi).size();
+    if (_idx >= esize || esize == 0) {
         return ret;
     }
 
@@ -282,7 +286,11 @@ e2::Int_e ExDividendCash(e2::Int_e cfi, e2::Int_e idx)
     FIN_FABR_IS_NULL_RETURN();
     e2::Int_e ret = 0;
     std::size_t _idx = NUMBERVAL(idx);
-    if (_idx > e2q::FinFabr->_exrd.at(cfi).size()) {
+    if (e2q::FinFabr->_exrd.count(cfi) == 0) {
+        return ret;
+    }
+    std::size_t esize = e2q::FinFabr->_exrd.at(cfi).size();
+    if (_idx >= esize || esize == 0) {
         return ret;
     }
 
@@ -307,7 +315,11 @@ e2::Int_e ExDividendShare(e2::Int_e cfi, e2::Int_e idx)
     FIN_FABR_IS_NULL_RETURN();
     e2::Int_e ret = 0;
     std::size_t _idx = NUMBERVAL(idx);
-    if (_idx > e2q::FinFabr->_exrd.at(cfi).size()) {
+    if (e2q::FinFabr->_exrd.count(cfi) == 0) {
+        return ret;
+    }
+    std::size_t esize = e2q::FinFabr->_exrd.at(cfi).size();
+    if (_idx >= esize || esize == 0) {
         return ret;
     }
 
@@ -331,7 +343,11 @@ e2::Int_e ExDividendSplit(e2::Int_e cfi, e2::Int_e idx)
     FIN_FABR_IS_NULL_RETURN();
     e2::Int_e ret = 0;
     std::size_t _idx = NUMBERVAL(idx);
-    if (_idx > e2q::FinFabr->_exrd.at(cfi).size()) {
+    if (e2q::FinFabr->_exrd.count(cfi) == 0) {
+        return ret;
+    }
+    std::size_t esize = e2q::FinFabr->_exrd.at(cfi).size();
+    if (_idx >= esize || esize == 0) {
         return ret;
     }
 

@@ -123,9 +123,7 @@ void Exchange::InitQVersion()
     bool r = SelectSQL(gsql, sql);
     if (r && gsql->tuple_size() > 0) {
         gsql->OneHead(&field, &val);
-        if (val != nullptr) {
-            active = stoi(val);
-        }
+        active = parse_int(val);
     }
     if (active == 0) {
         // 增加一个空的
@@ -139,9 +137,7 @@ void Exchange::InitQVersion()
         r = InsertCommit(gsql);
         if (r) {
             gsql->OneHead(&field, &val);
-            if (val != nullptr) {
-                active = stoi(val);
-            }
+            active = parse_int(val);
         }
     }
 
@@ -207,7 +203,6 @@ void Exchange::RiskFix(int process, func_type<> child_process)
         application.toFeedData(_resource, _beam_data);
 
         FIX::SessionSettings settings = ExSetting(process);
-
         FIX::FileStoreFactory storeFactory(settings);
 
         // #define FIX_DEBUG 1
@@ -221,6 +216,7 @@ void Exchange::RiskFix(int process, func_type<> child_process)
         FIX::SocketAcceptor acceptor(application, storeFactory, settings);
 
 #endif
+
         acceptor.start();
 
         /**
@@ -339,9 +335,7 @@ FIX::SessionSettings Exchange::ExSetting(int process)
     r = SelectSQL(pg, usql);
     if (r && pg->tuple_size() > 0) {
         pg->OneHead(&field, &val);
-        if (val != nullptr) {
-            account_number = stoi(val);
-        }
+        account_number = parse_int(val);
     }
 
     int need = process - account_number;
@@ -351,11 +345,11 @@ FIX::SessionSettings Exchange::ExSetting(int process)
         r = InsertSQL(pg, sql);
         if (r) {
             pg->OneHead(&field, &val);
-            if (val != nullptr) {
-                insert_id = stoi(val);
-            }
+            insert_id = parse_int(val);
         }
         if (insert_id <= 1) {
+            elog::info("insert <=1");
+            pg->pgRollback();
             continue;
         }
         usql = elog::format(
@@ -396,9 +390,9 @@ FIX::SessionSettings Exchange::ExSetting(int process)
     dict_session.setBool("SendResetSeqNumFlag", true);
 
     int col = 0;
-    std::string begin;
-    std::string seder;
-    std::string target;
+    std::string begin = "";
+    std::string seder = "";
+    std::string target = "";
     if (r) {
         for (pg->begin(); pg->end(); pg->next()) {
             int m = pg->PGResult(&field, &val);
@@ -412,7 +406,7 @@ FIX::SessionSettings Exchange::ExSetting(int process)
                 // idx++;
                 col = 0;
             }
-            if (field != nullptr) {
+            if (field != nullptr && val != nullptr) {
                 if (col == 0) {
                     begin = std::string(val);
                 }
@@ -429,13 +423,16 @@ FIX::SessionSettings Exchange::ExSetting(int process)
                 col++;
             }
         }
-        if (pg->row()) {
+        if (!begin.empty()) {
             FIX::SessionID session(begin, seder, target);
 
             settings.set(session, dict_session);
 
             // idx++;
             col = 0;
+        }
+        else {
+            elog::info("no session");
         }
     }
     else {

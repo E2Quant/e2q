@@ -76,9 +76,10 @@ RingLoop::RingLoop() {} /* -----  end of function RingLoop::RingLoop  ----- */
  */
 bool RingLoop::init(e2::Int_e id, std::size_t length)
 {
-    BasicLock _lock(_RLoopMutex);
+    //  BasicLock _lock(_RLoopMutex);
     std::thread::id _tid = std::this_thread::get_id();
     std::map<e2::Int_e, RingLoopType> _data;
+    std::size_t rd_length = 0;
     if (_ring_data.count(_tid) == 0) {
         RingLoopType rn;
         _data.insert({id, rn});
@@ -89,6 +90,7 @@ bool RingLoop::init(e2::Int_e id, std::size_t length)
     }
 
     _data = _ring_data.at(_tid);
+
     if (_data.count(id) == 0) {
         RingLoopType rn;
         rn.length = length;
@@ -98,15 +100,16 @@ bool RingLoop::init(e2::Int_e id, std::size_t length)
         return true;
     }
     else {
-        if (_ring_data.at(_tid).at(id).length != length) {
+        rd_length = _data.at(id).length;
+        if (rd_length != length) {
             elog::bug("id:", id, " len:", _ring_data.at(_tid).at(id).length,
-                     " now length:", length);
+                      " now length:", length);
             _ring_data.at(_tid).at(id).length = length;
             return false;
         }
     }
 
-    if (_ring_data.at(_tid).at(id).length == 0) {
+    if (rd_length == 0) {
         _ring_data.at(_tid).at(id).length = length;
     }
 
@@ -137,6 +140,9 @@ std::size_t RingLoop::length(std::thread::id _tid, e2::Int_e id)
         elog::bug("bad thread id:", _tid);
         return 0;
     }
+    // 以后再优化要不要加锁
+    // BasicLock _lock(_RLoopMutex);
+
     _data = _ring_data.at(_tid);
     if (_data.count(id) == 0) {
         return 0;
@@ -169,6 +175,9 @@ std::size_t RingLoop::size(std::thread::id _tid, e2::Int_e id)
         // elog::bug("bad thread id:", _tid);
         return 0;
     }
+    // 以后再优化要不要加锁
+    // BasicLock _lock(_RLoopMutex);
+
     _data = _ring_data.at(_tid);
     if (_data.count(id) == 0) {
         // elog::bug("id not exit id:", id, " data size:", _data.size());
@@ -193,7 +202,7 @@ e2::Bool RingLoop::add(e2::Int_e id, e2::Int_e val)
     size_t pos = 0;
     std::map<e2::Int_e, RingLoopType> _data;
 
-    BasicLock _lock(_RLoopMutex);
+    // BasicLock _lock(_RLoopMutex);
 
     std::thread::id _tid = std::this_thread::get_id();
     if (_ring_data.count(_tid) == 0) {
@@ -241,7 +250,9 @@ void RingLoop::Debug(e2::Int_e id)
         return;
     }
     _data = _ring_data.at(_tid);
-
+    if (_data.count(id) == 0) {
+        return;
+    }
     std::size_t m = _data.at(id).cur;
     std::cout << "[ ";
     for (std::size_t l = 0; l < _data.at(id).data.size(); l++) {
@@ -271,7 +282,7 @@ void RingLoop::fixed(e2::Int_e id)
     if (_ring_data.count(_tid) == 0) {
         return;
     }
-    BasicLock _lock(_RLoopMutex);
+    // BasicLock _lock(_RLoopMutex);
     _data = _ring_data.at(_tid);
 
     if (_data.count(id) == 0) {
@@ -307,6 +318,8 @@ e2::Int_e RingLoop::get(std::thread::id _tid, e2::Int_e id, std::size_t idx)
         elog::bug("bad thread id:", _tid);
         return val;
     }
+    // 以后再优化要不要加锁
+    // BasicLock _lock(_RLoopMutex);
 
     _data = _ring_data.at(_tid);
 
@@ -331,7 +344,7 @@ e2::Int_e RingLoop::get(std::thread::id _tid, e2::Int_e id, std::size_t idx)
  *
  * ============================================
  */
-bool RingLoop::Ptr(e2::Int_e id, double **ptr, std::size_t len)
+bool RingLoop::Ptr(e2::Int_e id, double** ptr, std::size_t len)
 {
     std::thread::id _tid = std::this_thread::get_id();
 
@@ -341,7 +354,8 @@ bool RingLoop::Ptr(e2::Int_e id, double **ptr, std::size_t len)
     }
     _data = _ring_data.at(_tid);
 
-    if (_data.count(id) == 0 || ptr == nullptr) {
+    if (_data.count(id) == 0 || ptr == nullptr ||
+        _data.at(id).data.size() == 0) {
         return false;
     }
     std::size_t m = _data.at(id).cur;
@@ -393,7 +407,7 @@ e2::Bool RingLoop::update(std::thread::id _tid, e2::Int_e id, std::size_t idx,
     }
 
     if (_data.at(id).data.size() > idx) {
-        BasicLock _lock(_RLoopMutex);
+        //    BasicLock _lock(_RLoopMutex);
 
         CHECKARRAY(ret, idx, id);
         _ring_data.at(_tid).at(id).data[idx] = x;
@@ -470,6 +484,7 @@ e2::Int_e RingLoop::Min(e2::Int_e id)
  *
  * ============================================
  */
+
 e2::Int_e RingLoop::Sum(e2::Int_e id, std::size_t next)
 {
     e2::Int_e val = 0;
@@ -562,7 +577,9 @@ double RingLoop::Stdev(e2::Int_e id, func_type_ret<double, e2::Int_e> fun)
 double RingLoop::Variance(std::vector<double> values)
 {
     int size = values.size();
-
+    if (size == 0) {
+        return 0;
+    }
     double variance = 0;
     double t = values[0];
     for (int i = 1; i < size; i++) {
@@ -570,7 +587,11 @@ double RingLoop::Variance(std::vector<double> values)
         double diff = ((i + 1) * values[i]) - t;
         variance += (diff * diff) / ((i + 1.0) * i);
     }
+    if (size <= 1) {
+        return 0;
+    }
+    double v_n = size - 1;
 
-    return variance / (size - 1);
+    return variance / v_n;
 } /* -----  end of function RingLoop::Variance  ----- */
 }  // namespace e2q

@@ -309,20 +309,8 @@ struct DealMatchMessage : public BaseMessage {
     std::uint16_t unique_size = 0;
     char unique_id[256] = {0};
 
-    /*
-     * ===  FUNCTION  =============================
-     *
-     *         Name:  dmm
-     *  ->  void *
-     *  Parameters:
-     *  - size_t  arg
-     *  Description:
-     *
-     * ============================================
-     */
-    int dmm(const char* ptr, int sz)
+    std::size_t mtmLen()
     {
-        std::size_t idx = 0;
         mlen = 1;
         std::size_t stock_len = sizeof(stock);
         mlen += stock_len;
@@ -335,8 +323,25 @@ struct DealMatchMessage : public BaseMessage {
         mlen += sizeof(ttime);
         mlen += sizeof(unix_time);
         mlen += sizeof(ticket);
-
         mlen += sizeof(unique_size);
+        return mlen;
+    }
+    /*
+     * ===  FUNCTION  =============================
+     *
+     *         Name:  dmm
+     *  ->  void *
+     *  Parameters:
+     *  - size_t  arg
+     *  Description:
+     *
+     * ============================================
+     */
+    int dmm(const char* ptr)
+    {
+        std::size_t idx = 0;
+
+        std::size_t stock_len = sizeof(stock);
 
         stock_len--;
         std::memcpy(stock, ptr + idx, stock_len);
@@ -417,6 +422,19 @@ struct CustomMessage : public BaseMessage {
     std::uint16_t index = 0;  // 可以用作 dict 的索引
     std::uint16_t size = 0;
     char type;  // CmType
+    std::size_t mtmLen()
+    {
+        mlen = 1;
+
+        mlen += sizeof(CfiCode);
+        mlen += sizeof(index);
+        mlen += sizeof(size);
+        mlen += sizeof(type);
+        return mlen;
+    }
+
+private:
+    std::size_t mlen = 1;  // aligned
 }; /* ----------  end of struct CustomMessage  ---------- */
 
 typedef struct CustomMessage CustomMessage;
@@ -443,6 +461,9 @@ struct __CustomMsgStore {
     void init(std::uint32_t cfi, std::uint16_t idx, std::size_t len)
     {
         BasicLock _lock(_CMute);
+        if (len == 0 || len > _max_size) {
+            len = _max_size;
+        }
         if (_datas.count(cfi) == 0) {
             std::vector<SeqType> v(len);
             std::pair<std::uint32_t, std::vector<SeqType>> value =
@@ -469,12 +490,12 @@ struct __CustomMsgStore {
                    SeqType data)
     {
         if (_datas.count(cfi) == 0) {
-            printf("cfi:%d \n", cfi);
+            printf("cfi:%lu \n", (unsigned long)cfi);
 
             return;
         }
         if (_datas[cfi].count(idx) == 0) {
-            printf("idx:%d \n", idx);
+            printf("idx:%lu \n", (unsigned long)idx);
             return;
         }
         std::size_t _pos = pos % _datas[cfi][idx].second.size();
@@ -485,12 +506,12 @@ struct __CustomMsgStore {
     std::uint32_t number(std::uint32_t cfi, std::uint16_t idx)
     {
         if (_datas.count(cfi) == 0) {
-            printf("cfi:%d \n", cfi);
+            printf("cfi:%lu \n", (unsigned long)cfi);
 
             return 0;
         }
         if (_datas[cfi].count(idx) == 0) {
-            printf("idx:%d \n", idx);
+            printf("idx:%ld \n", (unsigned long)idx);
             return 0;
         }
         return _datas[cfi][idx].first;
@@ -500,12 +521,12 @@ struct __CustomMsgStore {
     std::size_t size(std::uint32_t cfi, std::uint16_t idx)
     {
         if (_datas.count(cfi) == 0) {
-            printf("cfi:%d \n", cfi);
+            printf("cfi:%lu \n", (unsigned long)cfi);
 
             return 0;
         }
         if (_datas[cfi].count(idx) == 0) {
-            printf("idx:%d \n", idx);
+            printf("idx:%lu \n", (unsigned long)idx);
             return 0;
         }
 
@@ -534,6 +555,7 @@ private:
         std::map<std::uint16_t, std::pair<std::uint32_t, std::vector<SeqType>>>>
         _datas;
 
+    std::size_t _max_size = 32;
     using CMute = BasicLock::mutex_type;
     mutable CMute _CMute;
 }; /* ----------  end of struct __CustomMsgStore  ---------- */

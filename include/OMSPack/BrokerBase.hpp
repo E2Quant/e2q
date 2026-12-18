@@ -84,7 +84,7 @@ public:
     void SettlInst(OrderLots&);
 
     void freeMargin(const FIX::SessionID&, std::size_t, double);
-    bool Margin(const FIX::SessionID&, std::size_t, double, long);
+    void Margin(const FIX::SessionID&, std::size_t, double, long);
     double CheckMargin(const FIX::SessionID&, double, long);
     double traders(const FIX::SessionID&, double);
 

@@ -42,6 +42,7 @@
  */
 #include "TradePack/STLog.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <string>
 
@@ -79,7 +80,8 @@ void STLog::TicketComment(std::size_t quantid, std::size_t ticket, int side,
             gsql->insert_field("values", side);
             gsql->insert_field("type", oe);
 
-            gsql->insert_field("ctime", e2q::ticket_now);
+            gsql->insert_field("ctime",
+                               e2q::ticket_now.load(std::memory_order_acquire));
             InsertCommit(gsql);
         }
     }

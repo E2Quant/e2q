@@ -44,6 +44,7 @@
 
 #include <unistd.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdlib>
 #include <ctime>
@@ -60,8 +61,9 @@
 
 namespace e2q {
 
-inline std::size_t e2l_thread_num = 1;
-inline std::size_t ticket_now = 0;
+inline std::atomic<std::size_t> e2l_thread_num = 1;
+inline std::atomic<std::size_t> ticket_now;
+;
 /*
  * ===  FUNCTION  =============================
  *
@@ -90,7 +92,7 @@ StrategyBase::StrategyBase(_Resource_ptr ptr,
         _sbeam.resource(_source_ptr);
         beam_data->assign<StrategyBeam, Connect_beam>(_sbeam);
     }
-
+    ticket_now.store(0, std::memory_order_release);
 } /* -----  end of function StrategyBase:StrategyBase  ----- */
 
 /*
@@ -162,7 +164,6 @@ void StrategyBase::runScript()
         return;
     }
 
-    ticket_now = 0;
     std::size_t e2l_count = 0;
     std::size_t next_row = 0;
 
@@ -209,13 +210,16 @@ void StrategyBase::runScript()
     pool.job_init(job_init);
     pool.jobs(job);
     pool.init();
-
+    std::size_t _now;
     do {
         next_row = e2l_cnt->data_ptr->aquire();
 
         for (; e2l_count < next_row; e2l_count++) {
-            ticket_now = e2l_cnt->data_ptr->now();
-            pool.emit(e2l_count, ticket_now);
+            _now = e2l_cnt->data_ptr->now();
+
+            ticket_now.store(_now, std::memory_order_release);
+
+            pool.emit(e2l_count, _now);
         }
 
         /**

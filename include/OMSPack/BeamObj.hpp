@@ -45,8 +45,10 @@
 #ifndef BEAMOBJ_INC
 #define BEAMOBJ_INC
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <thread>
+#include <vector>
 
 #include "E2L/E2LType.hpp"
 #include "E2LScript/ExternClazz.hpp"
@@ -95,7 +97,6 @@ struct FixBeam : public FuncBeamClass<FuncSignal> {
                                  */
                                 continue;
                             }
-
                             std::size_t exsit = FinFabr->_stock.count(symbol);
                             if (exsit == 0) {
                                 FinFabr->_stock.insert({symbol, rec_data});
@@ -145,9 +146,8 @@ struct FixBeam : public FuncBeamClass<FuncSignal> {
     {
         e2q::FixGuard _fix;
         SeqType stock = rec_data[Trading::t_stock];
-
-        for (auto it = SessionSymList.begin(); it != SessionSymList.end();
-             it++) {
+        for (auto it = SessionSymList.snapshot().begin();
+             it != SessionSymList.snapshot().end(); it++) {
             if (it->second.empty()) {
                 // 应该是  OnlyEA::LOCKFOREA, 还没有来得及订阅
                 //  elog::info("sid:", it->first.getTargetCompID().getValue(),

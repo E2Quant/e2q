@@ -80,11 +80,11 @@ extern std::vector<std::string> stFunList;
  * strategy base program run size
  */
 
-extern std::size_t ticket_now;
+extern std::atomic<std::size_t> ticket_now;
 /**
  * e2l thread
  */
-extern std::size_t e2l_thread_num;
+extern std::atomic<std::size_t> e2l_thread_num;
 
 #define E2L_RETURN false
 

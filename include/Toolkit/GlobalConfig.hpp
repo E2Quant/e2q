@@ -112,10 +112,9 @@ inline std::shared_ptr<PGConnectPool> GlobalDBPtr{nullptr};
 
 inline CustomMsgStore GlobalCustomMsg;
 
-#define PushGCM(ptr, sz)                                                      \
+#define PushGCM(ptr, cmsg, sz)                                                \
     ({                                                                        \
         do {                                                                  \
-            CustomMessage cmsg;                                               \
             std::size_t idx = 0;                                              \
             do {                                                              \
                 idx += parse_uint_t(ptr + idx, cmsg.CfiCode);                 \

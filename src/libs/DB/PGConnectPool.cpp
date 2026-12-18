@@ -74,9 +74,11 @@ std::size_t PGConnectPool::getId(const char* file, long lineNumber)
     }
     if (idx == number) {
         Pgsql* ptr = MALLOC(Pgsql, _properties);
-        std::pair<bool, Pgsql*> pg = std::make_pair(false, ptr);
+        if (ptr != nullptr) {
+            std::pair<bool, Pgsql*> pg = std::make_pair(false, ptr);
 
-        _pool.push_back(pg);
+            _pool.push_back(pg);
+        }
     }
     if (idx > _used_idx) {
         _used_idx = idx;
@@ -107,6 +109,8 @@ std::size_t PGConnectPool::getId(const char* file, long lineNumber)
  */
 void PGConnectPool::e2lThread(std::size_t num)
 {
+    BasicLock _lock(_PoolMutex);
+
     for (; _max_connect < num; _max_connect++) {
         Pgsql* ptr = MALLOC(Pgsql, _properties);
         std::pair<bool, Pgsql*> pg = std::make_pair(true, ptr);
@@ -127,6 +131,8 @@ void PGConnectPool::e2lThread(std::size_t num)
  */
 Pgsql* PGConnectPool::ptr(std::size_t idx)
 {
+    BasicLock _lock(_PoolMutex);
+
     if (idx >= _pool.size()) {
         elog::bug("error idx:", idx, " pool size:", _pool.size());
         return nullptr;
@@ -174,9 +180,11 @@ void PGConnectPool::release(std::size_t idx)
  */
 void PGConnectPool::auto_release()
 {
-    for (auto it : _pool) {
-        while (it.first == false) {
-            it.first = true;
+    BasicLock _lock(_PoolMutex);
+
+    for (std::size_t m = 0; m < _pool.size(); m++) {
+        while (_pool.at(m).first == false) {
+            _pool.at(m).first = true;
         }
     }
 } /* -----  end of function PGConnectPool::auto_release  ----- */

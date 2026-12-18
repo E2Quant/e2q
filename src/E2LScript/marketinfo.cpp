@@ -130,28 +130,24 @@ e2::Int_e SymbolCFICode(e2::Int_e idx)
 {
     FIX_PTR_IS_NULL_RETURN();
 
-    std::size_t _id = (std::size_t)NUMBERVAL(idx);
-
-    if (e2q::FixPtr == nullptr) {
+    if (e2q::FixPtr->_fix_symbols.size() == 0) {
         return 0;
     }
-    if (_id >= e2q::FixPtr->_fix_symbols.size()) {
-        _id = 0;
-    }
+    std::size_t _id = (std::size_t)NUMBERVAL(idx);
+    _id = _id % e2q::FixPtr->_fix_symbols.size();
 
     std::size_t m = 0;
     std::size_t cfi = 0;
-    for (auto it : e2q::FixPtr->_fix_symbols) {
-        // if (it.first == 0) {
-        //     continue;
-        // }
-        if (m == _id) {
-            cfi = it.first;
-            break;
+
+    auto fun = [&m, &cfi, &_id](int cficode, e2q::FixSymbolType) {
+        if (m == _id && cficode > 0) {
+            cfi = cficode;
+            return false;
         }
         m++;
-    }
-
+        return true;
+    };  // -----  end lambda  -----
+    e2q::FixPtr->_fix_symbols.for_each(fun);
     return VALNUMBER(cfi);
 } /* -----  end of function SymbolCFICode  ----- */
 
@@ -237,7 +233,8 @@ e2::Int_e Delisting(e2::Int_e cficode)
 e2::Bool IsSuspended()
 {
     e2::Bool ret = e2::Bool::B_FALSE;
-    if (e2q::GlobalMainArguments.is_suspend) {
+    if (e2q::GlobalMainArguments.is_suspend ||
+        e2q::GlobalMainArguments.number_for_bin_read >= 0) {
         ret = e2::Bool::B_TRUE;
     }
     return ret;
@@ -258,15 +255,17 @@ e2::Int_e SymbolCurrent()
 {
     FIX_PTR_IS_NULL_RETURN();
 
-    std::size_t m = 0;
-    int cficode = 0;
-    for (auto it : e2q::FixPtr->_fix_symbols) {
-        if (m == 1) {
-            cficode = it.first;
+    int cfi = 0;
+    auto fun = [&cfi](int cficode, e2q::FixSymbolType) {
+        if (cficode > 0) {
+            cfi = cficode;
+            return false;
         }
-        m++;
-    }
-    return cficode;
+        return true;
+    };  // -----  end lambda  -----
+    e2q::FixPtr->_fix_symbols.for_each(fun);
+    return VALNUMBER(cfi);
+
 } /* -----  end of function SymbolCurrent  ----- */
 
 /*
@@ -815,8 +814,10 @@ void CustomDataPush(e2::Int_e cfi, e2::Int_e idx, e2::Int_e pos, e2::Int_e data)
     cfi = NUMBERVAL(cfi);
     idx = NUMBERVAL(idx);
     data = NUMBERVAL(data);
-    std::size_t _pos = (std::size_t)NUMBERVAL(pos);
-    e2q::GlobalCustomMsg.push_back(cfi, idx, _pos, data);
+    if (pos >= 0) {
+        std::size_t _pos = (std::size_t)NUMBERVAL(pos);
+        e2q::GlobalCustomMsg.push_back(cfi, idx, _pos, data);
+    }
 
 } /* -----  end of function CustomDataPush  ----- */
 /*

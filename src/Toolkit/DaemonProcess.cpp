@@ -47,6 +47,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "Toolkit/Util.hpp"
 #include "Toolkit/eLog.hpp"
 namespace e2q {
 
@@ -61,7 +62,7 @@ namespace e2q {
  *
  * ============================================
  */
-int DProcess::init(const char *pname)
+int DProcess::init(const char* pname)
 {
     int i;
     pid_t pid;
@@ -109,10 +110,10 @@ int DProcess::init(const char *pname)
  *
  * ============================================
  */
-void DProcess::save_pid(const pid_t pid, const char *pfile)
+void DProcess::save_pid(const pid_t pid)
 {
-    FILE *fp;
-    if (pfile == NULL) return;
+    FILE* fp;
+    const char pfile[] = "/tmp/e2q_%ld.pid";
 
     char kfile[255] = {0};
     std::size_t klen = snprintf(NULL, 0, pfile, (long)pid) + 1;
@@ -122,8 +123,14 @@ void DProcess::save_pid(const pid_t pid, const char *pfile)
     }
     snprintf(kfile, klen, pfile, (long)pid);
 
-    if ((fp = fopen(kfile, "w")) == NULL) {
+    int fd = SafeFileCheck(kfile, 0600);
+    if (fd == -1) {
+        return;
+    }
+
+    if ((fp = fdopen(fd, "w")) == NULL) {
         elog::bug("Could not open the pid file  for writing");
+        close(fd);
         return;
     }
     _pid = pid;
@@ -146,9 +153,10 @@ void DProcess::save_pid(const pid_t pid, const char *pfile)
  *
  * ============================================
  */
-void DProcess::rm_pid(const char *pfile)
+void DProcess::rm_pid()
 {
-    if (pfile == NULL) return;
+    const char pfile[] = "/tmp/e2q_%ld.pid";
+
     char kfile[255] = {0};
     std::size_t klen = snprintf(NULL, 0, pfile, (long)_pid) + 1;
     if (klen > 254) {
@@ -175,12 +183,15 @@ void DProcess::rm_pid(const char *pfile)
  */
 void DProcess::sig()
 {
-    auto handler = [](const int s) { exit(-1); };  // -----  end lambda  -----
+    auto handler = [](const int s) {
+        elog::bug("s:", s);
+        exit(-1);
+    };  // -----  end lambda  -----
 
     signal(SIGINT, handler);
     signal(SIGTERM, handler);
     signal(SIGQUIT, handler);
-    signal(SIGKILL, handler);
+    // signal(SIGKILL, handler);
     signal(SIGHUP, handler);
     signal(SIGPIPE, SIG_IGN);
 } /* -----  end of function DProcess::sig  ----- */

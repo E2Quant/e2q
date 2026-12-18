@@ -74,9 +74,8 @@ public:
     virtual SeqType sequence(const FIX::SessionID&, e2::Side) = 0;
 
     // match
-    virtual std::vector<OrderLots> matcher(std::string symbol, e2::Int_e now,
-                                           e2::Int_e price,
-                                           e2::Int_e adjprice) = 0;
+    virtual int matcher(std::vector<OrderLots>&, std::string symbol,
+                        e2::Int_e now, e2::Int_e price, e2::Int_e adjprice) = 0;
 
     virtual bool insert(OrderItem*) = 0;
     virtual void display() = 0;
@@ -93,7 +92,7 @@ public:
                           const char status) = 0;
     // virtual void SettlInst(OrderLots &) = 0;
     virtual void freeMargin(const FIX::SessionID&, std::size_t, double) = 0;
-    virtual bool Margin(const FIX::SessionID&, std::size_t, double, long) = 0;
+    virtual void Margin(const FIX::SessionID&, std::size_t, double, long) = 0;
     virtual double CheckMargin(const FIX::SessionID&, double, long) = 0;
     virtual double traders(const FIX::SessionID&, double) = 0;
 

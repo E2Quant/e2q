@@ -136,8 +136,8 @@ protected:
     /* =============  METHODS       =================== */
 
     /* =============  DATA MEMBERS  =================== */
-    using Mutex = typename e2q::BasicLock::mutex_type;
-    mutable Mutex _RLoopMutex;
+    // using Mutex = typename e2q::BasicLock::mutex_type;
+    // mutable Mutex _RLoopMutex;
 
 private:
     /* =============  METHODS       =================== */
@@ -145,7 +145,7 @@ private:
     void Debug(e2::Int_e);
     /* =============  DATA MEMBERS  =================== */
 
-    std::map<std::thread::id, std::map<e2::Int_e, RingLoopType>> _ring_data;
+    SharedMap<std::thread::id, std::map<e2::Int_e, RingLoopType>> _ring_data;
 
 }; /* -----  end of class RingLoop  ----- */
 

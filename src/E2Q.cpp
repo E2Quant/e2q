@@ -98,7 +98,7 @@ void E2Q::exchange(int pros, func_type<> child_process)
  *
  * ============================================
  */
-void E2Q::trader(size_t n, std::size_t quant_start, int run)
+void E2Q::trader(int n, std::size_t quant_start, int run)
 {
     elog::echo("node is run idx:", n, " quant_start:", quant_start,
                " run:", run);

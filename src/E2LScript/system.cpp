@@ -174,9 +174,13 @@ void SymbolUnion()
 {
     std::cout << "union ISymbols { \n";
     FIX_PTR_IS_NULL();
-    for (auto syms : e2q::FixPtr->_fix_symbols) {
-        std::cout << "  " << syms.second.symbol << "=" << syms.first << ";\n";
-    }
+    auto fun = [](int cficode, e2q::FixSymbolType fst) {
+        std::cout << "  " << fst.symbol << "=" << cficode << ";\n";
+
+        return true;
+    };  // -----  end lambda  -----
+    e2q::FixPtr->_fix_symbols.for_each(fun);
+
     std::cout << "}" << std::endl;
 
 } /* -----  end of function SymbolUnion  ----- */

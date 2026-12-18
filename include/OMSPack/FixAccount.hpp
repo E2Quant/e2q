@@ -45,6 +45,7 @@
 #ifndef FIXACCOUNT_INC
 #define FIXACCOUNT_INC
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -326,7 +327,7 @@ private:
     std::shared_ptr<BeamData> _beam_data = nullptr;
     fixType _call;
 
-    bool _is_end = false;
+    std::atomic<bool> _is_end = false;
 
     _Resource_ptr _source_ptr{nullptr};
 }; /* -----  end of class FixAccount  ----- */

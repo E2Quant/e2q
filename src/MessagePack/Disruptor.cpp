@@ -255,11 +255,12 @@ SeqType Barrier::wait_for(SeqType pos) const
             //   itr->alert();
             if (itr_pos > pos)
                 return itr_pos - 1;  // process everything up to itr_pos
-            throw eof();
+            // throw eof();
         }
 
         if (itr_pos < min_pos) min_pos = itr_pos;
     }
+
     assert(min_pos != -1);
     return _last_min = min_pos;
 
@@ -544,7 +545,14 @@ const SequecePtr Disruptor::me()
  */
 void Disruptor::quit()
 {
+    int max_sleep = 5;
     do {
+        if (max_sleep >= 0) {
+            max_sleep--;
+        }
+        else {
+            break;
+        }
         sleep(1);
         SilkPMutex.release(E2Q_EXIST);
 

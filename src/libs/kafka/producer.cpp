@@ -128,8 +128,10 @@ void Producer::daemon()
     if (producer == nullptr) {
         return;
     }
-    while (_active || producer->outq_len() > 0) {
-        // std::cerr << "Waiting for " << producer->outq_len() << std::endl;
+    while (_active && producer->outq_len() > 0) {
+        // std::cerr << "Waiting for " << producer->outq_len() <<
+        // std::endl;
+        //       elog::info("Waiting for ", producer->outq_len());
         producer->poll(1000);
     }
 
@@ -195,36 +197,36 @@ void Producer::data(const char* line, std::size_t size, std::string topic_str,
         elog::bug(" topic:", topic_str);
         return;
     }
+    {
+        BasicLock _lock(_kMute);
 
-    BasicLock _lock(_kMute);
-    //   elog::info(std::string(line) + "  " + topic_str);
-    RdKafka::ErrorCode resp = producer->produce(
-        topic_str, partition, RdKafka::Producer::RK_MSG_COPY /* Copy payload
-                                                              */
-        ,
-        /* Value */
-        const_cast<char*>(line), size,
-        /* Key */
-        NULL, 0,
-        /* Timestamp (defaults to now) */
-        0,
-        /* Message headers, if any */
-        headers,
-        /* Per-message opaque value passed to
-         * delivery report */
-        NULL);
+        RdKafka::ErrorCode resp = producer->produce(
+            topic_str, partition, RdKafka::Producer::RK_MSG_COPY /* Copy payload
+                                                                  */
+            ,
+            /* Value */
+            const_cast<char*>(line), size,
+            /* Key */
+            NULL, 0,
+            /* Timestamp (defaults to now) */
+            0,
+            /* Message headers, if any */
+            headers,
+            /* Per-message opaque value passed to
+             * delivery report */
+            NULL);
 
+        if (resp != RdKafka::ERR_NO_ERROR) {
+            elog::bug(" Produce failed: ", RdKafka::err2str(resp));
+            delete headers;
+        }
+    }
     /**
      * 有时候需要这样来刷新数据
      */
-
-    producer->flush(100);
-    if (resp != RdKafka::ERR_NO_ERROR) {
-        elog::bug(" Produce failed: ", RdKafka::err2str(resp));
-        delete headers;
-    }
-
-    // producer->poll(0);
+    daemon();
+    //  producer->poll(0);
+    // producer->flush(100);
 }
 
 /* -----  end of function Producer::data  ----- */
@@ -242,7 +244,7 @@ void Producer::data(const char* line, std::size_t size, std::string topic_str,
  */
 void Producer::exist()
 {
+    producer->flush(1000);
     _active = false;
-
 } /* -----  end of function Producer::exist  ----- */
 }  // namespace e2q

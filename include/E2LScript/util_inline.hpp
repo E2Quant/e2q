@@ -44,11 +44,14 @@
 
 #ifndef UTIL_INLINE_INC
 #define UTIL_INLINE_INC
+#include <fcntl.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <atomic>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -62,7 +65,6 @@
 #include <vector>
 
 #include "ControlPack/Beam.hpp"
-#include "Coordinate/Trigger.hpp"
 #include "E2L/E2LType.hpp"
 #include "E2LScript/ExternClazz.hpp"
 #include "FeedPack/Container.hpp"
@@ -71,7 +73,6 @@
 #include "Toolkit/Util.hpp"
 #include "Toolkit/UtilTime.hpp"
 #include "Toolkit/eLog.hpp"
-#include "VirtualPack/Resource.hpp"
 #include "assembler/BaseType.hpp"
 #include "libs/DB/pg.hpp"
 #include "libs/kafka/producer.hpp"
@@ -169,7 +170,7 @@ inline AutoInc_t e2l_thread_map;
 struct __Silk_t {
     void init(std::thread::id _id)
     {
-        BasicLock _lock(_EMute);
+        // BasicLock _lock(_EMute);
         std::map<e2::Int_e, e2::Int_e> p;
         _silk.insert({_id, p});
     }
@@ -180,20 +181,40 @@ struct __Silk_t {
     }
     void insert(std::thread::id _id, e2::Int_e id, e2::Int_e val)
     {
-        BasicLock _lock(_EMute);
-        _silk[_id].insert({id, val});
+        //  BasicLock _lock(_EMute);
+        if (_silk.count(_id) == 1) {
+            _silk[_id].insert({id, val});
+        }
+        else {
+            llog::bug(" _id");
+        }
     }
     void update(std::thread::id _id, e2::Int_e id, e2::Int_e val)
     {
-        BasicLock _lock(_EMute);
+        // BasicLock _lock(_EMute);
+        if (_silk.count(_id) == 0 || _silk.at(_id).count(id) == 0) {
+            return;
+        }
+
         _silk[_id][id] = val;
     }
-    e2::Int_e get(std::thread::id _id, e2::Int_e id) { return _silk[_id][id]; }
+    e2::Int_e get(std::thread::id _id, e2::Int_e id)
+    {
+        if (_silk.count(_id) == 0) {
+            llog::echo("id not found:", _silk.size(), " id:", id);
+            return 0;
+        }
+        if (_silk.at(_id).count(id) == 0) {
+            llog::echo("id not found:", id);
+            return 0;
+        }
+        return _silk[_id][id];
+    }
 
 private:
-    std::map<std::thread::id, std::map<e2::Int_e, e2::Int_e>> _silk;
-    using EMute = BasicLock::mutex_type;
-    mutable EMute _EMute;
+    SharedMap<std::thread::id, std::map<e2::Int_e, e2::Int_e>> _silk;
+    // using EMute = BasicLock::mutex_type;
+    // mutable EMute _EMute;
 
 }; /* ----------  end of struct __Silk_t  ---------- */
 
@@ -532,7 +553,8 @@ struct __Analse_t {
             elog::bug(" e2_analse is empty:");
         }
         else {
-            if (_analse.at(_id).at(id).init == e2q::ticket_now) {
+            if (_analse.at(_id).at(id).init ==
+                e2q::ticket_now.load(std::memory_order_acquire)) {
                 if (_analse[_id][id].argv.length() == 0) {
                     _analse[_id][id].argv = args;
                 }
@@ -550,7 +572,8 @@ struct __Analse_t {
             elog::bug(" e2_analse is empty:");
         }
         else {
-            if (_analse.at(_id).at(id).etime == e2q::ticket_now) {
+            if (_analse.at(_id).at(id).etime ==
+                e2q::ticket_now.load(std::memory_order_acquire)) {
                 if (_analse[_id][id].values.length() == 0) {
                     _analse[_id][id].values = args;
                 }
@@ -639,7 +662,6 @@ inline Analse_t e2_analse;
 struct __ProcessShare_t : public RingLoop {
     void add_proce(e2::Int_e id)
     {
-        BasicLock _lock(_RLoopMutex);
         std::thread::id _id = std::this_thread::get_id();
 
         if (!check(id)) {
@@ -694,7 +716,7 @@ private:
 
     // 跨进程的
     // store id > thread_id
-    std::map<e2::Int_e, std::thread::id> _share_array;
+    SharedMap<e2::Int_e, std::thread::id> _share_array;
 
 }; /* ----------  end of struct __ProcessShare_t  ---------- */
 
@@ -783,8 +805,9 @@ struct __ExdiType {
         if (_exdiv_map.count(sym) > 0) {
             e2::Int_e eymd = _exdiv_map.at(sym).back()._ymd;
 
-            ymd = ut.stamptostr(ticket_now, fmt);
-            e2::Int_e iymd = atoll(ymd.c_str());
+            ymd =
+                ut.stamptostr(ticket_now.load(std::memory_order_acquire), fmt);
+            e2::Int_e iymd = parse_int64(ymd.c_str());
 
             if (eymd == iymd) {
                 _bool = e2::Bool::B_TRUE;
@@ -820,8 +843,8 @@ struct __ExdiType {
 
 private:
     //  symid, price
-    std::map<e2::Int_e, e2::Int_e> _exdi_price;
-    std::map<e2::Int_e, std::vector<exdi_type>> _exdiv_map;
+    SharedMap<e2::Int_e, e2::Int_e> _exdi_price;
+    SharedMap<e2::Int_e, std::vector<exdi_type>> _exdiv_map;
 
     //  std::size_t _idx = 0;
     using EMute = BasicLock::mutex_type;
@@ -861,13 +884,18 @@ struct LogProto_t : public ProducerBase {
     {
         idx += serialize_uint_t((_ptr + idx), l);
 
-        std::uint64_t now = (std::uint64_t)e2q::ticket_now;
+        std::uint64_t now =
+            (std::uint64_t)e2q::ticket_now.load(std::memory_order_acquire);
         idx += serialize_uint_t((_ptr + idx), now);
         std::uint32_t pid = (std::uint32_t)getpid();
         idx += serialize_uint_t((_ptr + idx), pid);
     }
     void vname(const char* vname)
     {
+        if (vname == nullptr) {
+            elog::bug("vname is nullptr");
+            return;
+        }
         int n = snprintf(NULL, 0, "%s", vname);
         if (n < 1) {
             elog::bug(elog::format("error vname:%s\n", vname));
@@ -935,15 +963,27 @@ struct LogProtoBin_t {
             lpath = _dir + elog::format("oms_%d_%ld_.log", getpid(), idh);
         }
 
-        pfile._file = fopen(lpath.c_str(), "wb");
+        pfile._fd = SafeFileCheck(lpath.c_str(), 0644);
+        if (pfile._fd == -1) {
+            return;
+        }
+        pfile._file = fdopen(pfile._fd, "wb");
+        if (pfile._file == NULL) {
+            close(pfile._fd);
+            elog::bug("open log file error");
+            return;
+        }
         pfile._isFlush = 0;
         _ldata.insert({tid, pfile});
     }
     void release()
     {
         for (auto it : _ldata) {
-            fflush(it.second._file);
-            fclose(it.second._file);
+            if (it.second._file != NULL) {
+                fflush(it.second._file);
+                fclose(it.second._file);
+                close(it.second._fd);
+            }
         }
     }
     void data(const char* p, std::size_t len, std::thread::id tid)
@@ -980,6 +1020,7 @@ struct LogProtoBin_t {
 
 private:
     struct __file_info {
+        int _fd;
         FILE* _file;
         std::size_t _isFlush = 0;
     }; /* ----------  end of struct __file_info  ---------- */
@@ -1213,7 +1254,7 @@ public:
         if (beam == nullptr || beam->id != SigId::_process_status) {
             return;
         }
-        elog::echo("ProcessStatusFun");
+        // elog::echo("ProcessStatusFun");
         e2q::bridge::ReceiveType<PushProcessStatus> tfun =
             [this](PushProcessStatus p) {
                 // elog::echo("ps fun p:", p);
